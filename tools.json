@@ -1,0 +1,10 @@
+[
+  {
+    "slug": "image-compressor",
+    "title": "Image Compressor",
+    "description": "Resize, convert and compress JPEG, PNG and WebP images in batch. Strips metadata, nothing is uploaded.",
+    "category": "Images & Media",
+    "tags": ["resize", "jpeg", "png", "webp", "photo", "shrink", "exif"],
+    "added": "2026-12-17"
+  }
+]

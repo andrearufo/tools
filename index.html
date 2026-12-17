@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tools — small, free, private web tools</title>
+<meta name="description" content="A growing collection of small, free web tools, a new one every day. Everything runs in your browser: nothing is uploaded, no tracking.">
+<link rel="icon" href="assets/favicon.svg">
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/site.js" defer></script>
+<style>
+  main { max-width: 1040px; }
+  .site-header, .imprint > div { max-width: 1040px; }
+  .top { padding-top: 40px; }
+  .latest { font-size: 0.9rem; margin: -1rem 0 1.5rem; }
+  .filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 8px; }
+  .filters button { padding: 6px 12px; font-size: 0.85rem; font-weight: 400; background: transparent; color: var(--fg); border-color: var(--line); }
+  .filters button[aria-pressed=true] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+  .filters span { color: var(--muted); margin-left: 2px; }
+  .filters button[aria-pressed=true] span { color: inherit; opacity: 0.7; }
+  .tools { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 18px; list-style: none; padding: 0; margin: 0; }
+  .tool { display: flex; flex-direction: column; height: 100%; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; color: inherit; text-decoration: none; transition: border-color 0.15s; }
+  .tool:hover { border-color: var(--muted); }
+  .tool img { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: cover; object-position: top; background: var(--soft); border-bottom: 1px solid var(--line); }
+  .tool div { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 4px; flex: 1; }
+  .tool strong { font-weight: 600; }
+  .tool p { margin: 0; color: var(--muted); font-size: 0.88rem; line-height: 1.45; flex: 1; }
+  .tool small { color: var(--muted); font-size: 0.75rem; margin-top: 6px; }
+  .new { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 99px; background: var(--fg); color: var(--bg); font-size: 0.68rem; font-weight: 600; vertical-align: 2px; }
+  #empty { display: none; }
+</style>
+</head>
+<body data-home>
+<main>
+  <div class="top">
+    <h1>tools</h1>
+    <p class="lead">Small, free web tools for everyday tasks, with a new one every day.
+      Everything runs in your browser: nothing you type or upload leaves your device.</p>
+    <p class="latest muted" id="latest"></p>
+    <label for="q" class="sr-only">Search tools</label>
+    <input type="search" id="q" placeholder="Search tools…" autocomplete="off">
+    <div class="filters" id="filters" role="group" aria-label="Categories"></div>
+  </div>
+  <div id="list"></div>
+  <p id="empty" class="muted">No tool matches your search.</p>
+  <noscript><p>This index needs JavaScript. Browse the folders on <a href="https://github.com/andrearufo/tools">GitHub</a>.</p></noscript>
+</main>
+<script>
+  // Display order of categories; unknown categories go last, alphabetically.
+  const ORDER = ['Text', 'Developer', 'Images & Media', 'Documents', 'Calculators', 'Health', 'Time & Dates',
+    'Converters', 'Security & Privacy', 'Design', 'Everyday'];
+  const $ = s => document.querySelector(s);
+  const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+  const fmtDate = d => new Date(d + 'T12:00:00').toLocaleDateString('en', { day: 'numeric', month: 'short', year: 'numeric' });
+  let tools = [], active = 'All';
+
+  fetch('tools.json').then(r => r.json()).then(data => {
+    tools = data.sort((a, b) => b.added.localeCompare(a.added));
+    const newest = tools[0];
+    if (newest) $('#latest').innerHTML = `${tools.length} tool${tools.length > 1 ? 's' : ''} · latest: <a href="${esc(newest.slug)}/">${esc(newest.title)}</a>, ${fmtDate(newest.added)}`;
+    $('#q').placeholder = `Search ${tools.length} tools…`;
+    render();
+  });
+
+  const cats = () => [...new Set(tools.map(t => t.category))]
+    .sort((a, b) => (ORDER.indexOf(a) + 1 || 99) - (ORDER.indexOf(b) + 1 || 99) || a.localeCompare(b));
+
+  function render() {
+    const q = $('#q').value.trim().toLowerCase();
+    const isNew = t => (Date.now() - new Date(t.added + 'T00:00:00')) / 864e5 < 7;
+    const match = t => !q || [t.title, t.description, t.category, ...(t.tags || [])].join(' ').toLowerCase().includes(q);
+
+    $('#filters').innerHTML = ['All', ...cats()].map(c => {
+      const n = c === 'All' ? tools.length : tools.filter(t => t.category === c).length;
+      return `<button type="button" aria-pressed="${c === active}" data-cat="${esc(c)}">${esc(c)} <span>${n}</span></button>`;
+    }).join('');
+
+    const html = cats().filter(c => active === 'All' || c === active).map(c => {
+      const list = tools.filter(t => t.category === c && match(t));
+      if (!list.length) return '';
+      return `<section><h2>${esc(c)}</h2><ul class="tools">${list.map(t => `<li><a class="tool" href="${esc(t.slug)}/">
+        <img src="${esc(t.slug)}/preview.png" alt="" loading="lazy" onerror="this.remove()">
+        <div><strong>${esc(t.title)}${isNew(t) ? '<span class="new">NEW</span>' : ''}</strong>
+        <p>${esc(t.description)}</p><small>Added ${fmtDate(t.added)}</small></div></a></li>`).join('')}</ul></section>`;
+    }).join('');
+    $('#list').innerHTML = html;
+    $('#empty').style.display = html ? 'none' : 'block';
+  }
+
+  $('#q').addEventListener('input', render);
+  $('#filters').addEventListener('click', e => {
+    const b = e.target.closest('button');
+    if (b) { active = b.dataset.cat; render(); }
+  });
+</script>
+</body>
+</html>

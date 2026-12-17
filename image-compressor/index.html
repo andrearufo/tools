@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Image Compressor — tools</title>
+<meta name="description" content="Resize and compress JPEG, PNG and WebP images in your browser. Batch processing, no upload, metadata removed.">
+<link rel="icon" href="../assets/favicon.svg">
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/site.js" defer></script>
+<style>
+  .settings { margin: 20px 0 8px; }
+  .summary { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 28px 0 4px; }
+  .summary #total { flex: 1 1 220px; }
+  .results { list-style: none; padding: 0; margin: 0; }
+  .results li { display: flex; align-items: center; gap: 14px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .results img { width: 56px; height: 56px; object-fit: cover; border-radius: 6px; background: var(--soft); flex: none; }
+  .results .info { flex: 1; min-width: 0; }
+  .results .name { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Image Compressor</h1>
+  <p class="lead">Shrink photos and screenshots for email, websites or uploads. Resize, convert to JPEG or WebP and
+    compress many images at once. Your images never leave your device.</p>
+
+  <label class="dropzone" id="drop">
+    <input type="file" id="files" class="sr-only" accept="image/*" multiple>
+    <strong>Drop images here</strong> or click to choose<br>
+    <span class="small">You can also paste an image with Ctrl/⌘ + V</span>
+  </label>
+
+  <div class="grid settings">
+    <div>
+      <label for="format">Output format</label>
+      <select id="format">
+        <option value="">Same as original</option>
+        <option value="image/jpeg">JPEG</option>
+        <option value="image/webp">WebP</option>
+        <option value="image/png">PNG (lossless)</option>
+      </select>
+    </div>
+    <div>
+      <label for="quality">Quality: <output id="qv">80</output>%</label>
+      <input type="range" id="quality" min="10" max="100" step="5" value="80">
+    </div>
+    <div>
+      <label for="maxw">Max width (px)</label>
+      <input type="number" id="maxw" min="1" placeholder="Original" inputmode="numeric">
+    </div>
+    <div>
+      <label for="maxh">Max height (px)</label>
+      <input type="number" id="maxh" min="1" placeholder="Original" inputmode="numeric">
+    </div>
+  </div>
+
+  <div class="summary" id="summary" hidden>
+    <div id="total" aria-live="polite"></div>
+    <button type="button" id="all">Download all</button>
+    <button type="button" id="clear" class="secondary">Clear</button>
+  </div>
+  <ul class="results" id="list"></ul>
+
+  <h2>How it works</h2>
+  <p class="small muted">Images are decoded and re-encoded by your browser with the HTML canvas, so nothing is uploaded
+    anywhere. Re-encoding also strips metadata such as camera details and GPS location. Proportions are always kept:
+    the image is scaled to fit inside the max width and height. PNG is lossless, so the quality slider has no effect on
+    it: to make big PNG photos smaller, convert them to WebP or JPEG or reduce their size. Animated GIFs keep only the
+    first frame. WebP export needs a browser that supports it; otherwise the image is saved as PNG.</p>
+</main>
+<script>
+  const $ = s => document.querySelector(s);
+  const EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
+  const items = [];
+  let queue = Promise.resolve(); // one image at a time keeps memory low with big batches
+
+  const size = n => n < 1024 ? n + ' B' : n < 1048576 ? Math.round(n / 1024) + ' KB' : (n / 1048576).toFixed(2) + ' MB';
+  const pct = (a, b) => {
+    const p = Math.round((b / a - 1) * 100);
+    return `<span class="${p <= 0 ? 'good' : 'bad'}">${p > 0 ? '+' : p < 0 ? '−' : ''}${Math.abs(p)}%</span>`;
+  };
+
+  function addFiles(files) {
+    for (const file of files) {
+      if (!file.type.startsWith('image/')) continue;
+      const li = document.createElement('li');
+      li.innerHTML = `<img alt=""><div class="info"><div class="name"></div><div class="small muted meta">Waiting…</div></div>
+        <a class="btn secondary small" hidden>Download</a><button type="button" class="secondary small">✕</button>`;
+      li.querySelector('.name').textContent = file.name;
+      const item = { file, li };
+      li.querySelector('button').setAttribute('aria-label', 'Remove ' + file.name);
+      li.querySelector('button').onclick = () => {
+        items.splice(items.indexOf(item), 1);
+        URL.revokeObjectURL(item.url);
+        li.remove();
+        summary();
+      };
+      $('#list').append(li);
+      items.push(item);
+      schedule(item);
+    }
+    summary();
+  }
+
+  function schedule(item) {
+    const run = item.run = (item.run || 0) + 1;
+    queue = queue.then(() => run === item.run && items.includes(item) && process(item));
+  }
+
+  async function process(item) {
+    const { file, li } = item;
+    const meta = li.querySelector('.meta');
+    meta.textContent = 'Compressing…';
+    try {
+      const bmp = await createImageBitmap(file);
+      const wanted = $('#format').value || (EXT[file.type] ? file.type : 'image/png');
+      const { blob, w, h } = await encode(bmp, wanted);
+      bmp.close();
+      URL.revokeObjectURL(item.url);
+      item.blob = blob;
+      item.url = URL.createObjectURL(blob);
+      item.name = file.name.replace(/\.[^.]+$/, '') + '-min.' + (EXT[blob.type] || 'png');
+      li.querySelector('img').src = item.url;
+      Object.assign(li.querySelector('a'), { href: item.url, download: item.name, hidden: false });
+      meta.innerHTML = `${w}×${h} · ${size(file.size)} → ${size(blob.size)} ${pct(file.size, blob.size)}`
+        + (blob.type !== wanted ? ' · saved as PNG: this browser can’t export ' + EXT[wanted].toUpperCase() : '')
+        + (blob.size >= file.size ? ' · try WebP/JPEG or a smaller size' : '');
+    } catch {
+      item.blob = null;
+      meta.innerHTML = '<span class="bad">This browser can’t read this image.</span>';
+    }
+    summary();
+  }
+
+  async function encode(bmp, type) {
+    const scale = Math.min(1, (+$('#maxw').value || Infinity) / bmp.width, (+$('#maxh').value || Infinity) / bmp.height);
+    const w = Math.max(1, Math.round(bmp.width * scale)), h = Math.max(1, Math.round(bmp.height * scale));
+    // Halve step by step: a single big downscale looks jagged in most browsers.
+    let src = bmp, sw = bmp.width, sh = bmp.height;
+    while (sw / 2 > w) {
+      sw = Math.round(sw / 2); sh = Math.round(sh / 2);
+      src = draw(src, sw, sh);
+    }
+    const canvas = draw(src, w, h, type === 'image/jpeg');
+    const blob = await new Promise(r => canvas.toBlob(r, type, $('#quality').value / 100));
+    if (!blob) throw new Error('encode failed');
+    return { blob, w, h };
+  }
+
+  function draw(src, w, h, whiteBackground) {
+    const c = Object.assign(document.createElement('canvas'), { width: w, height: h });
+    const ctx = c.getContext('2d');
+    if (whiteBackground) { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h); } // JPEG has no transparency
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(src, 0, 0, w, h);
+    return c;
+  }
+
+  function summary() {
+    const done = items.filter(i => i.blob);
+    const a = done.reduce((s, i) => s + i.file.size, 0), b = done.reduce((s, i) => s + i.blob.size, 0);
+    $('#summary').hidden = !items.length;
+    $('#all').disabled = !done.length;
+    $('#total').innerHTML = done.length
+      ? `${done.length} image${done.length > 1 ? 's' : ''} · ${size(a)} → ${size(b)} ${pct(a, b)}` : 'Working…';
+  }
+
+  $('#files').onchange = e => { addFiles(e.target.files); e.target.value = ''; };
+  addEventListener('dragover', e => { e.preventDefault(); $('#drop').classList.add('over'); });
+  addEventListener('dragleave', e => { if (!e.relatedTarget) $('#drop').classList.remove('over'); });
+  addEventListener('drop', e => { e.preventDefault(); $('#drop').classList.remove('over'); addFiles(e.dataTransfer.files); });
+  addEventListener('paste', e => addFiles(e.clipboardData.files));
+
+  $('#quality').oninput = e => ($('#qv').value = e.target.value);
+  for (const id of ['#format', '#quality', '#maxw', '#maxh']) $(id).addEventListener('change', () => items.forEach(schedule));
+
+  $('#all').onclick = async () => {
+    for (const i of items.filter(i => i.blob)) {
+      Object.assign(document.createElement('a'), { href: i.url, download: i.name }).click();
+      await new Promise(r => setTimeout(r, 300)); // browsers drop rapid-fire downloads
+    }
+  };
+  $('#clear').onclick = () => {
+    items.forEach(i => URL.revokeObjectURL(i.url));
+    items.length = 0;
+    $('#list').innerHTML = '';
+    summary();
+  };
+</script>
+</body>
+</html>

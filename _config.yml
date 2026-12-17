@@ -1,0 +1,6 @@
+# GitHub Pages: pages are served as-is; Jekyll only adds sitemap.xml for search engines.
+url: https://andrearufo.github.io
+baseurl: /tools
+plugins:
+  - jekyll-sitemap
+exclude: [README.md, CLAUDE.md, IDEAS.md, LICENSE, scripts]
