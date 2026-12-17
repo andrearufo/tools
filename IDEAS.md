@@ -28,7 +28,7 @@ and what is better done privately in the browser than on an upload site.
 - [ ] Simple résumé builder (print to PDF)
 
 ## Text
-- [ ] Word & character counter (reading time, sentences, keyword density)
+- [x] Word & character counter (reading time, sentences, keyword density) → `word-counter`
 - [ ] Case converter (UPPER, lower, Title, Sentence, camelCase, snake_case, kebab-case)
 - [ ] Text compare / diff
 - [ ] Sort lines, remove duplicates, trim, shuffle

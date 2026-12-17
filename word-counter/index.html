@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Word & Character Counter — tools</title>
+<meta name="description" content="Count words, characters, sentences and paragraphs, with reading time and top keywords. Runs in your browser, nothing is uploaded.">
+<link rel="icon" href="../assets/favicon.svg">
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/site.js" defer></script>
+<style>
+  #text { min-height: 220px; font-family: var(--font); font-size: 1rem; }
+  .stats { margin: 20px 0; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+  .limit { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+  .limit input { max-width: 140px; }
+  #limitOut { flex: 1; }
+  td.num { text-align: right; font-family: var(--mono); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Word &amp; Character Counter</h1>
+  <p class="lead">Paste or type your text to count words, characters, sentences and paragraphs, see how long it takes
+    to read aloud, and spot the words you repeat most. Your text stays on your device.</p>
+
+  <label for="text">Your text</label>
+  <textarea id="text" spellcheck="true"></textarea>
+  <div class="row" style="margin-top:10px">
+    <button type="button" id="clear" class="secondary small">Clear</button>
+    <button type="button" class="secondary small" data-copy="#text">Copy text</button>
+    <label class="check small"><input type="checkbox" id="save" checked> Remember text on this device</label>
+  </div>
+
+  <div class="grid stats" aria-live="polite" id="stats">
+    <div class="card stat"><div class="value" id="words">0</div><div class="label">Words</div></div>
+    <div class="card stat"><div class="value" id="chars">0</div><div class="label">Characters</div></div>
+    <div class="card stat"><div class="value" id="charsNs">0</div><div class="label">Characters without spaces</div></div>
+    <div class="card stat"><div class="value" id="sentences">0</div><div class="label">Sentences</div></div>
+    <div class="card stat"><div class="value" id="paragraphs">0</div><div class="label">Paragraphs</div></div>
+    <div class="card stat"><div class="value" id="read">0 s</div><div class="label">Reading time (238 wpm)</div></div>
+    <div class="card stat"><div class="value" id="speak">0 s</div><div class="label">Speaking time (130 wpm)</div></div>
+    <div class="card stat"><div class="value" id="avg">0</div><div class="label">Avg. words per sentence</div></div>
+  </div>
+
+  <div class="panel">
+    <label for="limit">Character limit to check against</label>
+    <div class="limit">
+      <input type="number" id="limit" min="1" value="280" inputmode="numeric">
+      <span id="limitOut" class="small" aria-live="polite"></span>
+    </div>
+    <p class="small muted" style="margin:8px 0 0">Common limits: 50–60 page title, 155–160 meta description or one SMS,
+      280 short social post, 2,200 long social caption.</p>
+  </div>
+
+  <h2>Most used words</h2>
+  <label class="check small" style="margin-bottom:10px"><input type="checkbox" id="stop" checked> Hide common English words (the, and, of…)</label>
+  <table>
+    <thead><tr><th>Word</th><th class="num" style="text-align:right">Count</th><th style="text-align:right">Density</th></tr></thead>
+    <tbody id="top"></tbody>
+  </table>
+
+  <h2>How it works</h2>
+  <p class="small muted">Words and sentences are split with your browser's built-in language rules
+    (<code>Intl.Segmenter</code>), so contractions like “don't”, hyphenated words and languages without spaces such as
+    Chinese or Japanese are counted sensibly. Characters are counted as you see them: an emoji or an accented letter
+    counts as one. Paragraphs are blocks of text separated by an empty line or a line break. Reading time assumes 238
+    words per minute (average silent reading speed for adults, Brysbaert 2019); speaking time assumes 130 words per
+    minute, a typical presentation pace. Keyword density is a word's count divided by the total number of words.
+    Different apps count slightly differently (for example around dashes or numbers), so small mismatches are normal.
+    Nothing you type is sent anywhere; if “Remember text” is on, it is saved only in this browser's local storage.</p>
+</main>
+<script>
+  const $ = s => document.querySelector(s);
+  const KEY = 'word-counter:text';
+  const STOP = new Set(('a an and are as at be been but by can could did do does for from had has have he her his i if in into is it its ' +
+    'me my no not of on or our she so than that the their them then there these they this to too us was we were what when which ' +
+    'who will with would you your just about also more all one out up how').split(' '));
+  const seg = g => 'Segmenter' in Intl ? new Intl.Segmenter(undefined, { granularity: g }) : null;
+  const wordSeg = seg('word'), sentSeg = seg('sentence'), charSeg = seg('grapheme');
+  const fmt = n => n.toLocaleString('en');
+  const dur = (w, wpm) => {
+    const s = Math.round(w / wpm * 60), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60;
+    return s < 60 ? s + ' s' : h ? `${h} h ${m} min` : `${m} min ${s % 60} s`;
+  };
+
+  function words(t) {
+    if (wordSeg) return [...wordSeg.segment(t)].filter(s => s.isWordLike).map(s => s.segment);
+    return t.match(/[\p{L}\p{N}]+(?:['’][\p{L}]+)*/gu) || [];
+  }
+  function sentences(t) {
+    const list = sentSeg ? [...sentSeg.segment(t)].map(s => s.segment) : t.split(/(?<=[.!?…])\s+/);
+    return list.filter(s => /[\p{L}\p{N}]/u.test(s)).length;
+  }
+  const graphemes = t => charSeg ? [...charSeg.segment(t)].length : [...t].length;
+
+  function update() {
+    const t = $('#text').value;
+    const w = words(t), wc = w.length, sc = sentences(t);
+    $('#words').textContent = fmt(wc);
+    const cc = graphemes(t);
+    $('#chars').textContent = fmt(cc);
+    $('#charsNs').textContent = fmt(graphemes(t.replace(/\s+/g, '')));
+    $('#sentences').textContent = fmt(sc);
+    $('#paragraphs').textContent = fmt(t.split(/\n+/).filter(p => p.trim()).length);
+    $('#read').textContent = dur(wc, 238);
+    $('#speak').textContent = dur(wc, 130);
+    $('#avg').textContent = sc ? (wc / sc).toFixed(1) : '0';
+
+    const lim = parseInt($('#limit').value, 10);
+    const out = $('#limitOut');
+    if (lim > 0) {
+      const left = lim - cc;
+      out.textContent = left >= 0 ? `${fmt(left)} characters left` : `${fmt(-left)} characters over the limit`;
+      out.className = 'small ' + (left >= 0 ? 'good' : 'bad');
+    } else { out.textContent = ''; }
+
+    const counts = new Map();
+    for (const x of w) {
+      const k = x.toLocaleLowerCase().replace(/’/g, "'");
+      if ($('#stop').checked && (STOP.has(k) || /^\d+$/.test(k))) continue;
+      counts.set(k, (counts.get(k) || 0) + 1);
+    }
+    const top = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 10);
+    const body = $('#top');
+    body.replaceChildren();
+    if (!top.length) body.innerHTML = '<tr><td colspan="3" class="muted">No words yet.</td></tr>';
+    for (const [k, n] of top) {
+      const tr = body.insertRow();
+      tr.insertCell().textContent = k;
+      const c = tr.insertCell(); c.className = 'num'; c.textContent = fmt(n);
+      const d = tr.insertCell(); d.className = 'num'; d.textContent = (n / wc * 100).toFixed(1) + '%';
+    }
+
+    if ($('#save').checked) localStorage.setItem(KEY, t); else localStorage.removeItem(KEY);
+  }
+
+  const saved = localStorage.getItem(KEY);
+  $('#save').checked = localStorage.getItem(KEY + ':off') !== '1';
+  $('#text').value = saved ?? 'Paste your own text here to replace this example.\n\nThe counter updates as you type. ' +
+    'It shows words, characters, sentences and paragraphs, how long the text takes to read or say out loud, and which words you use most often.';
+  $('#text').addEventListener('input', update);
+  $('#limit').addEventListener('input', update);
+  $('#stop').addEventListener('change', update);
+  $('#save').addEventListener('change', () => { localStorage.setItem(KEY + ':off', $('#save').checked ? '0' : '1'); update(); });
+  $('#clear').addEventListener('click', () => { $('#text').value = ''; update(); $('#text').focus(); });
+  update();
+</script>
+</body>
+</html>

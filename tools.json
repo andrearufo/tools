@@ -6,5 +6,13 @@
     "category": "Images & Media",
     "tags": ["resize", "jpeg", "png", "webp", "photo", "shrink", "exif"],
     "added": "2026-12-17"
+  },
+  {
+    "slug": "word-counter",
+    "title": "Word & Character Counter",
+    "description": "Count words, characters, sentences and paragraphs, with reading and speaking time, a character limit and top keywords.",
+    "category": "Text",
+    "tags": ["word count", "characters", "reading time", "keyword density", "essay", "limit"],
+    "added": "2026-12-17"
   }
 ]
