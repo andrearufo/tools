@@ -14,5 +14,13 @@
     "category": "Text",
     "tags": ["word count", "characters", "reading time", "keyword density", "essay", "limit"],
     "added": "2026-12-17"
+  },
+  {
+    "slug": "percentage-calculator",
+    "title": "Percentage Calculator",
+    "description": "X% of Y, what percent X is of Y, percentage change and difference, and adding or removing a percentage, live as you type.",
+    "category": "Calculators",
+    "tags": ["percent", "percentage", "increase", "decrease", "discount", "markup", "change", "difference"],
+    "added": "2026-12-18"
   }
 ]

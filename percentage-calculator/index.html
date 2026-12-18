@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Percentage Calculator — tools</title>
+<meta name="description" content="Six everyday percentage calculations: X% of Y, what percent, change, difference, add or remove a percentage. Runs in your browser.">
+<link rel="icon" href="../assets/favicon.svg">
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/site.js" defer></script>
+<style>
+  .calc { margin-bottom: 16px; }
+  .calc h2 { margin: 0 0 12px; font-size: 1rem; }
+  .q { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+  .q input, .q select { width: 130px !important; }
+  .q label { margin: 0; color: var(--fg); font-size: 1rem; }
+  .res { margin-top: 14px; }
+  .res .value { word-break: break-all; }
+  .res .label { margin-top: 2px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Percentage Calculator</h1>
+  <p class="lead">The six percentage questions people ask most, each answered as you type: a share of a number,
+    what percent one number is of another, increases and decreases, and adding or removing a percentage.</p>
+
+  <section class="card calc" data-calc="of">
+    <h2>What is X% of Y?</h2>
+    <div class="q">
+      <label for="of-p">What is</label> <input id="of-p" type="number" step="any" inputmode="decimal" value="15"> %
+      <label for="of-y">of</label> <input id="of-y" type="number" step="any" inputmode="decimal" value="80"> ?
+    </div>
+    <div class="res stat" aria-live="polite"><div class="value"></div><div class="label"></div></div>
+  </section>
+
+  <section class="card calc" data-calc="what">
+    <h2>X is what percent of Y?</h2>
+    <div class="q">
+      <input id="what-x" type="number" step="any" inputmode="decimal" value="30" aria-label="Part (X)">
+      <label for="what-y">is what percent of</label> <input id="what-y" type="number" step="any" inputmode="decimal" value="120"> ?
+    </div>
+    <div class="res stat" aria-live="polite"><div class="value"></div><div class="label"></div></div>
+  </section>
+
+  <section class="card calc" data-calc="change">
+    <h2>Percentage change from X to Y</h2>
+    <div class="q">
+      <label for="ch-x">From</label> <input id="ch-x" type="number" step="any" inputmode="decimal" value="50">
+      <label for="ch-y">to</label> <input id="ch-y" type="number" step="any" inputmode="decimal" value="65">
+    </div>
+    <div class="res stat" aria-live="polite"><div class="value"></div><div class="label"></div></div>
+  </section>
+
+  <section class="card calc" data-calc="add">
+    <h2>Add or remove a percentage</h2>
+    <div class="q">
+      <input id="add-y" type="number" step="any" inputmode="decimal" value="100" aria-label="Starting value">
+      <select id="add-op" aria-label="Increase or decrease"><option value="1">plus</option><option value="-1">minus</option></select>
+      <input id="add-p" type="number" step="any" inputmode="decimal" value="20" aria-label="Percentage"> %
+    </div>
+    <div class="res stat" aria-live="polite"><div class="value"></div><div class="label"></div></div>
+  </section>
+
+  <section class="card calc" data-calc="whole">
+    <h2>X is P% of what?</h2>
+    <div class="q">
+      <input id="wh-x" type="number" step="any" inputmode="decimal" value="45" aria-label="Known part (X)">
+      <label for="wh-p">is</label> <input id="wh-p" type="number" step="any" inputmode="decimal" value="15"> %
+      <span>of what?</span>
+    </div>
+    <div class="res stat" aria-live="polite"><div class="value"></div><div class="label"></div></div>
+  </section>
+
+  <section class="card calc" data-calc="diff">
+    <h2>Percentage difference between X and Y</h2>
+    <div class="q">
+      <label for="df-x">Between</label> <input id="df-x" type="number" step="any" inputmode="decimal" value="40">
+      <label for="df-y">and</label> <input id="df-y" type="number" step="any" inputmode="decimal" value="60">
+    </div>
+    <div class="res stat" aria-live="polite"><div class="value"></div><div class="label"></div></div>
+  </section>
+
+  <h2>How it works</h2>
+  <ul class="small muted">
+    <li><strong>X% of Y</strong> = Y × X ÷ 100. Example: 15% of 80 = 12.</li>
+    <li><strong>X is what % of Y</strong> = X ÷ Y × 100. Example: 30 is 25% of 120.</li>
+    <li><strong>Change from X to Y</strong> = (Y − X) ÷ |X| × 100. Positive is an increase, negative a decrease.
+      It is not symmetric: going from 50 to 65 is +30%, but from 65 back to 50 is −23.08%.</li>
+    <li><strong>Add or remove P%</strong> = Y × (1 ± P ÷ 100). Removing 20% and then adding 20% does not get you back
+      where you started. To take a percentage <em>out</em> of a total that already includes it (for example tax
+      already in a price), use “X is P% of what?” with P = 100 + the rate.</li>
+    <li><strong>X is P% of what</strong> = X ÷ P × 100. Example: if 45 is 15%, the whole is 300.</li>
+    <li><strong>Percentage difference</strong> = |X − Y| ÷ ((X + Y) ÷ 2) × 100. It compares two values with no
+      “before” and “after”, so swapping them gives the same result. The difference in <em>percentage points</em>
+      is simply Y − X when both numbers are already percentages.</li>
+  </ul>
+  <p class="small muted">Results are rounded to 6 significant digits for display; the maths uses full
+    double-precision numbers. Everything is calculated in your browser.</p>
+</main>
+<script>
+  const v = id => {
+    const s = document.getElementById(id).value.trim();
+    return s === '' ? NaN : Number(s);
+  };
+  const fmt = n => {
+    if (!isFinite(n)) return '—';
+    if (Object.is(n, -0) || Math.abs(n) < 1e-12) return '0';
+    const a = Math.abs(n);
+    if (a >= 1e15 || a < 1e-6) return Number(n.toPrecision(6)).toExponential();
+    return Number(n.toPrecision(6)).toLocaleString('en', { maximumFractionDigits: 10 });
+  };
+  const signed = n => (n > 0 ? '+' : '') + fmt(n);
+
+  // Each returns [value, explanation] or [null, message] when the input can't be used.
+  const CALC = {
+    of() {
+      const p = v('of-p'), y = v('of-y');
+      if (isNaN(p) || isNaN(y)) return [null, 'Enter both numbers.'];
+      const r = y * p / 100;
+      return [fmt(r), `${fmt(p)}% of ${fmt(y)} = ${fmt(y)} × ${fmt(p)} ÷ 100`];
+    },
+    what() {
+      const x = v('what-x'), y = v('what-y');
+      if (isNaN(x) || isNaN(y)) return [null, 'Enter both numbers.'];
+      if (y === 0) return [null, 'Y can’t be 0: a percentage of nothing is undefined.'];
+      return [fmt(x / y * 100) + '%', `${fmt(x)} ÷ ${fmt(y)} × 100`];
+    },
+    change() {
+      const x = v('ch-x'), y = v('ch-y');
+      if (isNaN(x) || isNaN(y)) return [null, 'Enter both numbers.'];
+      if (x === 0) return [null, y === 0 ? 'No change.' : 'Starting value can’t be 0: any change from 0 is infinite in percent.'];
+      const r = (y - x) / Math.abs(x) * 100;
+      const word = r > 0 ? 'increase' : r < 0 ? 'decrease' : 'no change';
+      return [signed(r) + '%', `${word} of ${fmt(Math.abs(y - x))} · (${fmt(y)} − ${fmt(x)}) ÷ |${fmt(x)}| × 100`, r > 0 ? 'good' : r < 0 ? 'bad' : ''];
+    },
+    add() {
+      const y = v('add-y'), p = v('add-p'), s = Number(document.getElementById('add-op').value);
+      if (isNaN(y) || isNaN(p)) return [null, 'Enter both numbers.'];
+      const delta = y * p / 100 * s;
+      return [fmt(y + delta), `${fmt(y)} ${s > 0 ? '+' : '−'} ${fmt(Math.abs(delta))} (${fmt(p)}% of ${fmt(y)})`];
+    },
+    whole() {
+      const x = v('wh-x'), p = v('wh-p');
+      if (isNaN(x) || isNaN(p)) return [null, 'Enter both numbers.'];
+      if (p === 0) return [null, 'P can’t be 0%.'];
+      return [fmt(x / p * 100), `${fmt(x)} ÷ ${fmt(p)} × 100`];
+    },
+    diff() {
+      const x = v('df-x'), y = v('df-y');
+      if (isNaN(x) || isNaN(y)) return [null, 'Enter both numbers.'];
+      const mean = (x + y) / 2;
+      if (mean === 0) return [null, x === 0 ? 'Both are 0: no difference.' : 'Undefined when the two values average to 0.'];
+      const r = Math.abs(x - y) / Math.abs(mean) * 100;
+      return [fmt(r) + '%', `|${fmt(x)} − ${fmt(y)}| ÷ ${fmt(mean)} (their average) × 100`];
+    },
+  };
+
+  function update(sec) {
+    let [val, note, cls = ''] = CALC[sec.dataset.calc]();
+    if (val?.startsWith('—')) [val, note] = [null, 'The result is too large to calculate.'];
+    const out = sec.querySelector('.value');
+    out.textContent = val ?? '—';
+    out.className = 'value ' + (val == null ? 'muted' : cls);
+    sec.querySelector('.label').textContent = note;
+  }
+  document.querySelectorAll('.calc').forEach(sec => {
+    sec.addEventListener('input', () => update(sec));
+    update(sec);
+  });
+</script>
+</body>
+</html>
