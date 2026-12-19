@@ -22,5 +22,13 @@
     "category": "Calculators",
     "tags": ["percent", "percentage", "increase", "decrease", "discount", "markup", "change", "difference"],
     "added": "2026-12-18"
+  },
+  {
+    "slug": "bmi-calculator",
+    "title": "BMI Calculator",
+    "description": "Body mass index in metric or US units, with your WHO category, healthy weight range for your height and BMI Prime.",
+    "category": "Health",
+    "tags": ["bmi", "body mass index", "weight", "height", "healthy weight", "obesity", "underweight"],
+    "added": "2026-12-19"
   }
 ]

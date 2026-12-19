@@ -69,7 +69,7 @@ and what is better done privately in the browser than on an upload site.
 - [ ] Freelance hourly rate calculator
 
 ## Health
-- [ ] BMI calculator (with healthy weight range)
+- [x] BMI calculator (with healthy weight range) → `bmi-calculator`
 - [ ] Calorie needs calculator (BMR / TDEE)
 - [ ] Running pace calculator (pace, time, distance, splits)
 - [ ] Pregnancy due date calculator

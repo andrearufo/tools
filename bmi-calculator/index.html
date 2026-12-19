@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BMI Calculator — tools</title>
+<meta name="description" content="Body mass index in metric or US units, with your category, healthy weight range and BMI Prime. Runs in your browser.">
+<link rel="icon" href="../assets/favicon.svg">
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/site.js" defer></script>
+<style>
+  fieldset { border: 0; padding: 0; margin: 0 0 16px; display: flex; gap: 20px; flex-wrap: wrap; }
+  legend { font-size: 0.85rem; color: var(--muted); margin-bottom: 6px; padding: 0; }
+  .inputs { margin-bottom: 20px; }
+  .inputs .grow { flex: 1 1 120px; }
+  .scale { position: relative; height: 14px; border-radius: 7px; background: var(--soft); border: 1px solid var(--line); margin: 28px 0 6px; }
+  .scale .ok { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--good) 30%, transparent); }
+  .scale .pin { position: absolute; top: -9px; width: 3px; height: 30px; margin-left: -1.5px; background: var(--fg); border-radius: 2px; }
+  .ticks { position: relative; height: 1.4em; font: 0.75rem var(--mono); color: var(--muted); }
+  .ticks span { position: absolute; transform: translateX(-50%); }
+  #cats tr.on td { font-weight: 600; color: var(--fg); background: var(--soft); }
+  #msg { margin: 0 0 12px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>BMI Calculator</h1>
+  <p class="lead">Work out your body mass index from height and weight, see which category it falls in and the
+    weight range considered healthy for your height. Metric or US units.</p>
+
+  <fieldset id="units">
+    <legend>Units</legend>
+    <label class="check"><input type="radio" name="u" value="metric" checked> Metric (cm, kg)</label>
+    <label class="check"><input type="radio" name="u" value="us"> US (ft, in, lb)</label>
+  </fieldset>
+
+  <div class="row inputs" id="metric">
+    <div class="grow"><label for="cm">Height (cm)</label><input id="cm" type="number" inputmode="decimal" step="any" min="0" value="175"></div>
+    <div class="grow"><label for="kg">Weight (kg)</label><input id="kg" type="number" inputmode="decimal" step="any" min="0" value="70"></div>
+  </div>
+  <div class="row inputs" id="us" hidden>
+    <div class="grow"><label for="ft">Height (ft)</label><input id="ft" type="number" inputmode="numeric" step="1" min="0" value="5"></div>
+    <div class="grow"><label for="in">+ inches</label><input id="in" type="number" inputmode="decimal" step="any" min="0" value="9"></div>
+    <div class="grow"><label for="lb">Weight (lb)</label><input id="lb" type="number" inputmode="decimal" step="any" min="0" value="154"></div>
+  </div>
+
+  <section class="card" aria-live="polite">
+    <p id="msg" class="bad" hidden></p>
+    <div class="grid" id="out">
+      <div class="stat"><div class="value" id="bmi">—</div><div class="label">BMI (kg/m²)</div></div>
+      <div class="stat"><div class="value" id="cat">—</div><div class="label">Category (adults)</div></div>
+      <div class="stat"><div class="value" id="range">—</div><div class="label">Healthy weight for your height</div></div>
+      <div class="stat"><div class="value" id="prime">—</div><div class="label">BMI Prime (BMI ÷ 25)</div></div>
+    </div>
+    <div class="scale" aria-hidden="true"><div class="ok"></div><div class="pin" id="pin"></div></div>
+    <div class="ticks" aria-hidden="true" id="ticks"></div>
+    <p class="small muted" id="delta" style="margin:8px 0 0"></p>
+  </section>
+
+  <h2>Categories</h2>
+  <table id="cats">
+    <thead><tr><th>BMI</th><th>WHO category for adults</th></tr></thead>
+    <tbody>
+      <tr><td>below 16</td><td>Underweight (severe thinness)</td></tr>
+      <tr><td>16 – 16.9</td><td>Underweight (moderate thinness)</td></tr>
+      <tr><td>17 – 18.4</td><td>Underweight (mild thinness)</td></tr>
+      <tr><td>18.5 – 24.9</td><td>Healthy weight</td></tr>
+      <tr><td>25 – 29.9</td><td>Overweight (pre-obese)</td></tr>
+      <tr><td>30 – 34.9</td><td>Obesity class I</td></tr>
+      <tr><td>35 – 39.9</td><td>Obesity class II</td></tr>
+      <tr><td>40 and above</td><td>Obesity class III</td></tr>
+    </tbody>
+  </table>
+
+  <h2>How it works</h2>
+  <ul class="small muted">
+    <li><strong>BMI</strong> = weight (kg) ÷ height (m)². In US units: 703 × weight (lb) ÷ height (in)².
+      Example: 70 kg at 1.75 m gives 70 ÷ 3.0625 = 22.9.</li>
+    <li><strong>Healthy weight range</strong> = 18.5 × height² to 24.9 × height², the weights that put your BMI
+      in the WHO “normal” band.</li>
+    <li><strong>BMI Prime</strong> = BMI ÷ 25, the upper limit of the healthy band: 1.00 means right at the limit,
+      0.74–1.00 is the healthy range.</li>
+    <li>Categories are the World Health Organization’s classification for adults. Some countries and health
+      services use lower cut-offs for people of Asian descent (for example overweight from 23).</li>
+    <li><strong>Limits:</strong> BMI does not tell muscle from fat, so it can mislead for athletes, older people,
+      and during pregnancy. For children and teenagers under 18 it must be read against age- and sex-specific
+      growth charts, not this table.</li>
+  </ul>
+  <p class="small muted">This calculator is for information only and is not medical advice: talk to a doctor
+    about your health. Everything is calculated in your browser; only your choice of units is remembered on this device.</p>
+</main>
+<script>
+  const $ = id => document.getElementById(id);
+  const num = id => { const s = $(id).value.trim(); return s === '' ? NaN : Number(s); };
+  const CUTS = [16, 17, 18.5, 25, 30, 35, 40];
+  const NAMES = ['Severely underweight', 'Moderately underweight', 'Mildly underweight', 'Healthy weight',
+    'Overweight', 'Obesity class I', 'Obesity class II', 'Obesity class III'];
+  const LO = 12, HI = 45; // scale bar range
+  const pos = b => (Math.min(HI, Math.max(LO, b)) - LO) / (HI - LO) * 100 + '%';
+
+  document.querySelector('.scale .ok').style.cssText = `left:${pos(18.5)};width:calc(${pos(25)} - ${pos(18.5)})`;
+  $('ticks').innerHTML = [18.5, 25, 30, 35, 40].map(t => `<span style="left:${pos(t)}">${t}</span>`).join('');
+
+  let unit = localStorage.getItem('bmi-units') === 'us' ? 'us' : 'metric';
+
+  function setUnit(u, convert) {
+    if (convert && u !== unit) {
+      if (u === 'us') {
+        const cm = num('cm'), kg = num('kg');
+        if (cm > 0) { const tin = cm / 2.54; $('ft').value = Math.floor(tin / 12); $('in').value = +(tin % 12).toFixed(1); }
+        if (kg > 0) $('lb').value = +(kg / 0.45359237).toFixed(1);
+      } else {
+        const tin = (num('ft') || 0) * 12 + (num('in') || 0), lb = num('lb');
+        if (tin > 0) $('cm').value = +(tin * 2.54).toFixed(1);
+        if (lb > 0) $('kg').value = +(lb * 0.45359237).toFixed(1);
+      }
+    }
+    unit = u;
+    localStorage.setItem('bmi-units', u);
+    document.querySelector(`input[name=u][value=${u}]`).checked = true;
+    $('metric').hidden = u !== 'metric';
+    $('us').hidden = u !== 'us';
+    update();
+  }
+
+  const fmtW = kg => unit === 'us' ? `${Math.round(kg / 0.45359237)} lb` : `${(Math.round(kg * 10) / 10)} kg`;
+
+  function update() {
+    let m, kg;
+    if (unit === 'metric') { m = num('cm') / 100; kg = num('kg'); }
+    else {
+      const ft = num('ft'), inch = num('in');
+      m = ((isNaN(ft) ? 0 : ft) * 12 + (isNaN(inch) ? 0 : inch)) * 0.0254;
+      if (isNaN(ft) && isNaN(inch)) m = NaN;
+      kg = num('lb') * 0.45359237;
+    }
+    let err = '';
+    if (isNaN(m) || isNaN(kg) || m <= 0 || kg <= 0) err = 'Enter your height and weight.';
+    else if (m < 0.5 || m > 2.75) err = 'That height looks wrong: enter it between 50 and 275 cm (1 ft 8 in – 9 ft).';
+    else if (kg < 10 || kg > 650) err = 'That weight looks wrong: enter it between 10 and 650 kg (22 – 1,430 lb).';
+
+    $('msg').hidden = !err;
+    $('msg').textContent = err;
+    $('out').classList.toggle('muted', !!err);
+    document.querySelectorAll('#cats tr.on').forEach(r => r.classList.remove('on'));
+    if (err) {
+      ['bmi', 'cat', 'range', 'prime'].forEach(id => ($(id).textContent = '—', $(id).className = 'value'));
+      $('pin').hidden = true; $('delta').textContent = '';
+      return;
+    }
+    const bmi = Math.round(kg / (m * m) * 10) / 10; // classify the value shown
+    const i = CUTS.filter(c => bmi >= c).length;
+    const cls = i === 3 ? 'good' : 'bad';
+    $('bmi').textContent = bmi.toFixed(1);
+    $('bmi').className = 'value ' + cls;
+    $('cat').textContent = NAMES[i];
+    $('cat').className = 'value ' + cls;
+    $('cat').style.fontSize = '1.15rem';
+    const lo = 18.5 * m * m, hi = 24.9 * m * m;
+    $('range').textContent = `${fmtW(lo)} – ${fmtW(hi)}`;
+    $('range').style.fontSize = '1.15rem';
+    $('prime').textContent = (bmi / 25).toFixed(2);
+    $('prime').className = 'value';
+    $('pin').hidden = false;
+    $('pin').style.left = pos(bmi);
+    document.querySelectorAll('#cats tbody tr')[i].classList.add('on');
+    $("delta").textContent = bmi < 18.5 ? `Gaining about ${fmtW(lo - kg)} would bring you to a BMI of 18.5.`
+      : bmi >= 25 ? `Losing about ${fmtW(kg - hi)} would bring you to a BMI of 24.9.`
+      : 'You are within the healthy weight range for your height.';
+  }
+
+  document.querySelectorAll('input[name=u]').forEach(r => r.addEventListener('change', () => setUnit(r.value, true)));
+  document.querySelectorAll('.inputs input').forEach(el => el.addEventListener('input', update));
+  setUnit(unit, false);
+</script>
+</body>
+</html>
