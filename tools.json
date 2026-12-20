@@ -30,5 +30,13 @@
     "category": "Health",
     "tags": ["bmi", "body mass index", "weight", "height", "healthy weight", "obesity", "underweight"],
     "added": "2026-12-19"
+  },
+  {
+    "slug": "unit-converter",
+    "title": "Unit Converter",
+    "description": "Convert length, weight, temperature, volume, area, speed, time, data size, pressure and energy between metric, imperial and US units.",
+    "category": "Converters",
+    "tags": ["units", "metric", "imperial", "celsius", "fahrenheit", "kg", "lb", "inches", "cm", "gallon", "mph"],
+    "added": "2026-12-20"
   }
 ]

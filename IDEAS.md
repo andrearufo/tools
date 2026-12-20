@@ -88,7 +88,7 @@ and what is better done privately in the browser than on an upload site.
 - [ ] Time duration calculator (add hours:minutes)
 
 ## Converters
-- [ ] Unit converter (length, weight, temperature, volume, area, speed)
+- [x] Unit converter (length, weight, temperature, volume, area, speed) → `unit-converter`
 - [ ] Cooking measurements converter (cups, grams by ingredient)
 - [ ] Data size converter (KB/KiB/MB/MiB…) & download time
 - [ ] Roman numerals converter

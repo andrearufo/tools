@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Unit Converter — tools</title>
+<meta name="description" content="Convert length, weight, temperature, volume, area, speed and more between metric, imperial and US units. Runs in your browser.">
+<link rel="icon" href="../assets/favicon.svg">
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/site.js" defer></script>
+<style>
+  .cats { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+  .cats button[aria-pressed=true] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+  .conv { display: grid; grid-template-columns: 1fr auto 1fr; gap: 12px; align-items: end; }
+  .conv .swap { min-height: 44px; }
+  .result { margin-top: 16px; word-break: break-word; }
+  #all td:last-child { font-family: var(--mono); text-align: right; word-break: break-all; }
+  #all tr.cur td { font-weight: 600; }
+  @media (max-width: 560px) {
+    .conv { grid-template-columns: 1fr; }
+    .conv .swap { justify-self: start; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>Unit Converter</h1>
+  <p class="lead">Convert between metric, imperial and US units: length, weight, temperature, volume, area, speed,
+    time, data size, pressure and energy. Results update as you type, with every unit of the category listed below.</p>
+
+  <div class="cats" role="group" aria-label="Category" id="cats"></div>
+
+  <section class="card">
+    <div class="conv">
+      <div class="stack">
+        <div><label for="val">Value</label><input id="val" type="number" step="any" inputmode="decimal" value="1"></div>
+        <div><label for="from">From</label><select id="from"></select></div>
+      </div>
+      <button class="secondary swap" id="swap" type="button" aria-label="Swap units" title="Swap units">⇄</button>
+      <div><label for="to">To</label><select id="to"></select></div>
+    </div>
+    <div class="result stat" aria-live="polite">
+      <div class="value" id="out"></div>
+      <div class="label" id="expl"></div>
+    </div>
+    <div class="row" style="margin-top:12px"><button class="secondary small" type="button" data-copy="#out">Copy result</button></div>
+  </section>
+
+  <h2 id="all-title">All units</h2>
+  <table id="all"><thead><tr><th>Unit</th><th style="text-align:right">Value</th></tr></thead><tbody></tbody></table>
+
+  <h2>How it works</h2>
+  <ul class="small muted">
+    <li>Every unit is stored as an exact factor to one SI base unit (metre, kilogram, litre, square metre, metre per
+      second, second, byte, pascal, joule). A value is multiplied into the base unit, then divided out into the target.</li>
+    <li>Factors use the international definitions: 1 inch = 2.54 cm exactly, 1 pound = 0.45359237 kg exactly,
+      1 US gallon = 231 cubic inches = 3.785411784 L, 1 imperial gallon = 4.54609 L. US and imperial (UK) fluid
+      ounces, pints, quarts and gallons differ, so they are listed separately. The US survey mile is not included.</li>
+    <li>Temperature is not a simple factor: °F = °C × 9/5 + 32, K = °C + 273.15. Values below absolute zero
+      (−273.15 °C) are flagged as impossible.</li>
+    <li>Data sizes: kB, MB, GB are decimal (1000), KiB, MiB, GiB are binary (1024), as in IEC 80000-13. 1 byte = 8 bits.</li>
+    <li>A month is 1/12 of a 365.2425-day Gregorian year; a year is 365.2425 days.</li>
+    <li>Results are shown to 10 significant digits; very large or small numbers use scientific notation.
+      Your last category is remembered in this browser only. Nothing is sent anywhere.</li>
+  </ul>
+</main>
+<script>
+  // Factor = how many base units in one unit.
+  const IN = 0.0254, FT = 0.3048, YD = 0.9144, MI = 1609.344, LB = 0.45359237;
+  const USGAL = 3.785411784, UKGAL = 4.54609;
+  const C = {
+    length: { name: 'Length', units: [
+      ['mm', 'Millimetre', 1e-3], ['cm', 'Centimetre', 1e-2], ['m', 'Metre', 1], ['km', 'Kilometre', 1e3],
+      ['in', 'Inch', IN], ['ft', 'Foot', FT], ['yd', 'Yard', YD], ['mi', 'Mile', MI], ['nmi', 'Nautical mile', 1852],
+      ['µm', 'Micrometre', 1e-6]], def: ['cm', 'in'] },
+    weight: { name: 'Weight', units: [
+      ['mg', 'Milligram', 1e-6], ['g', 'Gram', 1e-3], ['kg', 'Kilogram', 1], ['t', 'Tonne', 1e3],
+      ['oz', 'Ounce', LB / 16], ['lb', 'Pound', LB], ['st', 'Stone', LB * 14],
+      ['US ton', 'Short ton (US)', LB * 2000], ['UK ton', 'Long ton (UK)', LB * 2240], ['ct', 'Carat', 2e-4]], def: ['kg', 'lb'] },
+    temperature: { name: 'Temperature', units: [['°C', 'Celsius'], ['°F', 'Fahrenheit'], ['K', 'Kelvin']], def: ['°C', '°F'] },
+    volume: { name: 'Volume', units: [
+      ['ml', 'Millilitre', 1e-3], ['l', 'Litre', 1], ['m³', 'Cubic metre', 1e3],
+      ['tsp', 'Teaspoon (US)', USGAL / 768], ['tbsp', 'Tablespoon (US)', USGAL / 256], ['cup', 'Cup (US)', USGAL / 16],
+      ['US fl oz', 'Fluid ounce (US)', USGAL / 128], ['US pt', 'Pint (US)', USGAL / 8], ['US qt', 'Quart (US)', USGAL / 4],
+      ['US gal', 'Gallon (US)', USGAL],
+      ['UK fl oz', 'Fluid ounce (UK)', UKGAL / 160], ['UK pt', 'Pint (UK)', UKGAL / 8], ['UK gal', 'Gallon (UK)', UKGAL],
+      ['in³', 'Cubic inch', IN ** 3 * 1e3], ['ft³', 'Cubic foot', FT ** 3 * 1e3]], def: ['l', 'US gal'] },
+    area: { name: 'Area', units: [
+      ['cm²', 'Square centimetre', 1e-4], ['m²', 'Square metre', 1], ['ha', 'Hectare', 1e4], ['km²', 'Square kilometre', 1e6],
+      ['in²', 'Square inch', IN ** 2], ['ft²', 'Square foot', FT ** 2], ['yd²', 'Square yard', YD ** 2],
+      ['ac', 'Acre', 4046.8564224], ['mi²', 'Square mile', MI ** 2]], def: ['m²', 'ft²'] },
+    speed: { name: 'Speed', units: [
+      ['m/s', 'Metre per second', 1], ['km/h', 'Kilometre per hour', 1 / 3.6], ['mph', 'Mile per hour', MI / 3600],
+      ['kn', 'Knot', 1852 / 3600], ['ft/s', 'Foot per second', FT]], def: ['km/h', 'mph'] },
+    time: { name: 'Time', units: [
+      ['ms', 'Millisecond', 1e-3], ['s', 'Second', 1], ['min', 'Minute', 60], ['h', 'Hour', 3600], ['d', 'Day', 86400],
+      ['wk', 'Week', 604800], ['mo', 'Month', 365.2425 * 86400 / 12], ['yr', 'Year', 365.2425 * 86400]], def: ['h', 'min'] },
+    data: { name: 'Data size', units: [
+      ['bit', 'Bit', 1 / 8], ['B', 'Byte', 1], ['kB', 'Kilobyte', 1e3], ['MB', 'Megabyte', 1e6], ['GB', 'Gigabyte', 1e9],
+      ['TB', 'Terabyte', 1e12], ['KiB', 'Kibibyte', 1024], ['MiB', 'Mebibyte', 1024 ** 2], ['GiB', 'Gibibyte', 1024 ** 3],
+      ['TiB', 'Tebibyte', 1024 ** 4]], def: ['GB', 'GiB'] },
+    pressure: { name: 'Pressure', units: [
+      ['Pa', 'Pascal', 1], ['kPa', 'Kilopascal', 1e3], ['bar', 'Bar', 1e5], ['atm', 'Atmosphere', 101325],
+      ['psi', 'Pound per square inch', LB * 9.80665 / IN ** 2], ['mmHg', 'Millimetre of mercury', 133.322387415]], def: ['bar', 'psi'] },
+    energy: { name: 'Energy', units: [
+      ['J', 'Joule', 1], ['kJ', 'Kilojoule', 1e3], ['cal', 'Calorie', 4.184], ['kcal', 'Kilocalorie (food Calorie)', 4184],
+      ['Wh', 'Watt-hour', 3600], ['kWh', 'Kilowatt-hour', 3.6e6], ['BTU', 'British thermal unit', 1055.05585262]], def: ['kcal', 'kJ'] },
+  };
+
+  const toK = { '°C': v => v + 273.15, '°F': v => (v - 32) * 5 / 9 + 273.15, 'K': v => v };
+  const fromK = { '°C': k => k - 273.15, '°F': k => (k - 273.15) * 9 / 5 + 32, 'K': k => k };
+
+  function convert(cat, v, a, b) {
+    if (cat === 'temperature') return fromK[b](toK[a](v));
+    const f = Object.fromEntries(C[cat].units.map(u => [u[0], u[2]]));
+    return v * f[a] / f[b];
+  }
+
+  const fmt = n => {
+    if (!isFinite(n)) return '—';
+    if (Math.abs(n) < 1e-12) return '0';
+    const a = Math.abs(n);
+    if (a >= 1e15 || a < 1e-6) return Number(n.toPrecision(10)).toExponential().replace('e+', 'e');
+    return Number(n.toPrecision(10)).toLocaleString('en', { maximumFractionDigits: 12 });
+  };
+
+  const $ = id => document.getElementById(id);
+  const val = $('val'), from = $('from'), to = $('to');
+  let cat = localStorage.getItem('unit-converter:cat');
+  if (!C[cat]) cat = 'length';
+
+  for (const [key, c] of Object.entries(C)) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'secondary small'; b.textContent = c.name; b.dataset.cat = key;
+    b.onclick = () => setCat(key);
+    $('cats').append(b);
+  }
+
+  function setCat(key) {
+    cat = key;
+    localStorage.setItem('unit-converter:cat', key);
+    for (const b of $('cats').children) b.setAttribute('aria-pressed', b.dataset.cat === key);
+    const opts = C[key].units.map(u => `<option value="${u[0]}">${u[1]} (${u[0]})</option>`).join('');
+    from.innerHTML = opts; to.innerHTML = opts;
+    [from.value, to.value] = C[key].def;
+    $('all-title').textContent = C[key].name + ': all units';
+    update();
+  }
+
+  function update() {
+    const s = val.value.trim(), v = Number(s);
+    const rows = $('all').tBodies[0];
+    if (s === '' || !isFinite(v)) {
+      $('out').textContent = '—'; $('expl').textContent = 'Enter a number.'; rows.innerHTML = ''; return;
+    }
+    if (cat === 'temperature' && toK[from.value](v) < -1e-9) {
+      $('out').textContent = '—'; $('expl').textContent = 'That is below absolute zero (0 K), which is physically impossible.';
+      $('expl').className = 'label bad'; rows.innerHTML = ''; return;
+    }
+    $('expl').className = 'label';
+    const r = convert(cat, v, from.value, to.value);
+    $('out').textContent = `${fmt(r)} ${to.value}`;
+    $('expl').textContent = cat === 'temperature' ? `${fmt(v)} ${from.value}`
+      : `${fmt(v)} ${from.value} · 1 ${from.value} = ${fmt(convert(cat, 1, from.value, to.value))} ${to.value}`;
+    rows.innerHTML = '';
+    for (const [sym, name] of C[cat].units) {
+      const tr = rows.insertRow();
+      if (sym === to.value) tr.className = 'cur';
+      tr.insertCell().textContent = `${name} (${sym})`;
+      tr.insertCell().textContent = fmt(convert(cat, v, from.value, sym));
+    }
+  }
+
+  val.addEventListener('input', update);
+  from.addEventListener('change', update);
+  to.addEventListener('change', update);
+  $('swap').onclick = () => { [from.value, to.value] = [to.value, from.value]; update(); };
+  setCat(cat);
+</script>
+</body>
+</html>
