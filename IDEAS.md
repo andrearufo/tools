@@ -79,7 +79,7 @@ and what is better done privately in the browser than on an upload site.
 - [ ] Breathing exercise timer (box breathing, 4-7-8)
 
 ## Time & Dates
-- [ ] Date difference & age calculator
+- [x] Date difference & age calculator → `age-calculator`
 - [ ] Add/subtract days, business days calculator
 - [ ] Time zone converter / meeting planner (Intl API)
 - [ ] Countdown timer to a date (shareable link via URL hash)

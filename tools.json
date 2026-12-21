@@ -46,5 +46,13 @@
     "category": "Images & Media",
     "tags": ["heic", "heif", "heics", "animation", "motion photo", "live photo", "gif", "mp4", "sticker", "convert"],
     "added": "2026-12-21"
+  },
+  {
+    "slug": "age-calculator",
+    "title": "Age & Date Difference Calculator",
+    "description": "Exact age in years, months and days, countdown to the next birthday, and days, weeks and weekdays between two dates.",
+    "category": "Time & Dates",
+    "tags": ["age", "birthday", "date difference", "days between", "how old", "weekdays", "weeks", "countdown", "duration"],
+    "added": "2026-12-21"
   }
 ]

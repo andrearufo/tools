@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Age &amp; Date Difference Calculator — tools</title>
+<meta name="description" content="Exact age in years, months and days, next birthday, and the days, weeks and weekdays between two dates. Runs in your browser.">
+<link rel="icon" href="../assets/favicon.svg">
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/site.js" defer></script>
+<style>
+  .card { margin-bottom: 16px; }
+  .card h2 { margin: 0 0 12px; font-size: 1rem; }
+  .card .row { margin-bottom: 14px; }
+  .out .grid { margin-top: 16px; }
+  .out .grid .value { font-size: 1.1rem; }
+  .out p { margin: 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Age &amp; Date Difference Calculator</h1>
+  <p class="lead">Find an exact age and the next birthday, or count the days, weeks and weekdays between any two dates.</p>
+
+  <section class="card" id="age">
+    <h2>Age</h2>
+    <div class="row">
+      <div class="grow"><label for="born">Date of birth</label><input type="date" id="born" value="1990-06-15" min="1583-01-01" max="9999-12-31"></div>
+      <div class="grow"><label for="on">Age on this date</label><input type="date" id="on" min="1583-01-01" max="9999-12-31"></div>
+      <button type="button" class="secondary" data-today="on" aria-label="Set the age date to today">Today</button>
+    </div>
+    <div class="out" id="age-out" aria-live="polite"></div>
+  </section>
+
+  <section class="card" id="diff">
+    <h2>Time between two dates</h2>
+    <div class="row">
+      <div class="grow"><label for="from">From</label><input type="date" id="from" min="1583-01-01" max="9999-12-31"></div>
+      <div class="grow"><label for="to">To</label><input type="date" id="to" min="1583-01-01" max="9999-12-31"></div>
+      <button type="button" class="secondary" data-today="from" aria-label="Set the from date to today">From today</button>
+    </div>
+    <div class="row"><label class="check"><input type="checkbox" id="incl"> Count the last day too</label></div>
+    <div class="out" id="diff-out" aria-live="polite"></div>
+  </section>
+
+  <h2>How it works</h2>
+  <ul class="small muted">
+    <li><strong>Years, months and days</strong>: full calendar months are counted first, then the days left over.
+      If a month is too short for the starting day, its last day is used: one month after 31 January is 28 February
+      (29 in leap years).</li>
+    <li><strong>Total days</strong>: the first day is not counted as elapsed, so Monday to Tuesday is 1 day. Tick
+      “Count the last day too” when both ends matter, as with holidays or rentals: Monday to Tuesday becomes 2 days.</li>
+    <li><strong>Weekdays</strong> are Mondays to Fridays from the first date up to the last date, which is left out
+      unless you tick the box. Public holidays are not removed, because they differ by country.</li>
+    <li><strong>Born on 29 February?</strong> In common years the birthday is shown on 28 February. Some countries
+      legally use 1 March instead.</li>
+    <li>Dates follow the Gregorian calendar from 1583 to 9999. Time zones and daylight saving do not affect the
+      count. Rules for legal deadlines vary, so check them separately.</li>
+  </ul>
+  <p class="small muted">Everything is calculated in your browser: the dates you enter are not saved or sent anywhere.</p>
+</main>
+<script>
+  // Dates are handled as UTC midnights, so every day lasts exactly 24 hours.
+  const $ = id => document.getElementById(id);
+  const DAY = 864e5;
+  const utc = (y, m, d) => new Date(Date.UTC(y, m, d));
+  const days = (a, b) => Math.round((b - a) / DAY);
+  const iso = d => d.toISOString().slice(0, 10);
+  const num = n => n.toLocaleString('en');
+  const count = (n, unit) => `${num(n)} ${unit}${n === 1 ? '' : 's'}`;
+  const long = d => d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+  const today = () => { const n = new Date(); return utc(n.getFullYear(), n.getMonth(), n.getDate()); };
+
+  // Same day n months later, or the last day of that month if it is shorter.
+  function addMonths(d, n) {
+    const y = d.getUTCFullYear(), m = d.getUTCMonth() + n;
+    return utc(y, m, Math.min(d.getUTCDate(), utc(y, m + 1, 0).getUTCDate()));
+  }
+  function between(a, b) {
+    let months = (b.getUTCFullYear() - a.getUTCFullYear()) * 12 + b.getUTCMonth() - a.getUTCMonth();
+    if (addMonths(a, months) > b) months--;
+    return { months, y: Math.floor(months / 12), m: months % 12, d: days(addMonths(a, months), b) };
+  }
+  // Mondays to Fridays from a (included) to b (excluded).
+  function weekdays(a, b) {
+    const n = days(a, b), rest = n % 7;
+    let total = (n - rest) / 7 * 5;
+    for (let i = 0; i < rest; i++) if ((a.getUTCDay() + i) % 7 % 6) total++;
+    return total;
+  }
+  const ymd = r => [[r.y, 'year'], [r.m, 'month'], [r.d, 'day']].filter(p => p[0]).map(p => count(...p)).join(', ') || '0 days';
+
+  const read = id => $(id).value && $(id).checkValidity() ? $(id).valueAsDate : null;
+  const show = (id, main, label, stats) => $(id).innerHTML =
+    `<div class="stat"><div class="value">${main}</div><div class="label">${label}</div></div>
+     <div class="grid">${stats.map(([v, l]) => `<div class="stat"><div class="value">${v}</div><div class="label">${l}</div></div>`).join('')}</div>`;
+  const say = (id, msg) => $(id).innerHTML = `<p class="muted">${msg}</p>`;
+  const INVALID = 'Enter two complete dates between 1583 and 9999.';
+
+  function age() {
+    const a = read('born'), b = read('on');
+    if (!a || !b) return say('age-out', INVALID);
+    if (b < a) return say('age-out', 'The date of birth is after the other date.');
+    const r = between(a, b);
+    const birthdayToday = r.y > 0 && !r.m && !r.d;
+    const next = addMonths(a, (r.y + 1) * 12);
+    show('age-out', ymd(r), `Born on a ${long(a)}${birthdayToday ? ' · it’s their birthday!' : ''}`, [
+      [count(days(b, next), 'day'), `until turning ${r.y + 1}, on ${long(next)}`],
+      [num(r.months), 'full months'],
+      [num(Math.floor(days(a, b) / 7)), 'full weeks'],
+      [num(days(a, b)), 'days in total'],
+    ]);
+  }
+
+  function diff() {
+    let a = read('from'), b = read('to');
+    if (!a || !b) return say('diff-out', INVALID);
+    const back = b < a;
+    if (back) [a, b] = [b, a];
+    const label = `${long(a)} to ${long(b)}${back ? ' (dates swapped: “To” was earlier)' : ''}`;
+    if ($('incl').checked) b = new Date(+b + DAY);
+    const n = days(a, b), r = between(a, b), wd = weekdays(a, b);
+    show('diff-out', count(n, 'day'), label, [
+      [ymd(r), 'in calendar terms'],
+      [n < 7 ? count(n, 'day') : count(Math.floor(n / 7), 'week') + (n % 7 ? ', ' + count(n % 7, 'day') : ''), 'in weeks'],
+      [num(wd), 'weekdays (Mon–Fri)'],
+      [num(n - wd), 'weekend days'],
+    ]);
+  }
+
+  const now = today();
+  $('on').value = $('from').value = iso(now);
+  $('to').value = iso(utc(Math.min(now.getUTCFullYear() + 1, 9999), 0, 1));
+  $('age').addEventListener('input', age);
+  $('diff').addEventListener('input', diff);
+  document.querySelectorAll('[data-today]').forEach(b => b.addEventListener('click', () => {
+    $(b.dataset.today).value = iso(today());
+    age(); diff();
+  }));
+  age(); diff();
+</script>
+</body>
+</html>
