@@ -38,5 +38,13 @@
     "category": "Converters",
     "tags": ["units", "metric", "imperial", "celsius", "fahrenheit", "kg", "lb", "inches", "cm", "gallon", "mph"],
     "added": "2026-12-20"
+  },
+  {
+    "slug": "animated-heic",
+    "title": "Animated HEIC Viewer",
+    "description": "Play animated HEIC files, iPhone stickers and Samsung or Google motion photos, then save them as GIF or video.",
+    "category": "Images & Media",
+    "tags": ["heic", "heif", "heics", "animation", "motion photo", "live photo", "gif", "mp4", "sticker", "convert"],
+    "added": "2026-12-21"
   }
 ]

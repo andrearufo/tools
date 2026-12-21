@@ -1,0 +1,522 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Animated HEIC Viewer — tools</title>
+<meta name="description" content="Play animated HEIC files, iPhone stickers and Samsung or Google motion photos in your browser, then save them as GIF or video. Nothing is uploaded.">
+<link rel="icon" href="../assets/favicon.svg">
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/site.js" defer></script>
+<style>
+  .stage { display: grid; place-items: center; margin-top: 24px; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden;
+    background: repeating-conic-gradient(var(--soft) 0 25%, var(--bg) 0 50%) 0 0 / 20px 20px; }
+  .stage canvas, .stage video { display: block; max-width: 100%; max-height: 70vh; width: auto; height: auto; }
+  .controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 12px; }
+  .controls input[type=range] { flex: 1 1 160px; width: auto; }
+  .controls select { width: auto; min-height: 36px; padding: 6px 10px; }
+  .controls output { min-width: 7ch; text-align: right; }
+  .card h3 { margin: 0; }
+  .result img, .result video { display: block; max-width: 100%; max-height: 50vh; margin-bottom: 10px; border-radius: 6px;
+    background: repeating-conic-gradient(var(--soft) 0 25%, var(--bg) 0 50%) 0 0 / 16px 16px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Animated HEIC Viewer</h1>
+  <p class="lead">Play animated HEIC files, such as HEIF image sequences and iPhone stickers, and the motion photos taken
+    by Samsung and Google phones. Then save them as a GIF or a video. Your files never leave your device.</p>
+
+  <label class="dropzone" id="drop">
+    <input type="file" id="file" class="sr-only"
+      accept=".heic,.heif,.heics,.heifs,.hif,image/heic,image/heif,image/heic-sequence,image/heif-sequence,image/jpeg,.mp4,.mov,.m4v,video/mp4,video/quicktime">
+    <strong>Drop a HEIC file here</strong> or click to choose<br>
+    <span class="small">Animated .heic / .heics · motion photos (HEIC or JPEG) · MP4 and MOV videos</span>
+  </label>
+  <p class="small muted" style="margin-top:10px">No file at hand? <button type="button" class="secondary small" id="sample">Try a sample</button></p>
+  <p id="status" class="small" aria-live="polite"></p>
+
+  <section id="player" hidden>
+    <div class="stage">
+      <canvas id="canvas" aria-label="Animation"></canvas>
+      <video id="video" controls loop muted playsinline hidden></video>
+    </div>
+    <div class="controls" id="seqControls">
+      <button type="button" class="secondary small" id="play">Pause</button>
+      <label for="scrub" class="sr-only">Frame</label>
+      <input type="range" id="scrub" min="0" value="0">
+      <output id="frameNo" class="small muted"></output>
+      <label for="speed" class="sr-only">Speed</label>
+      <select id="speed">
+        <option value="0.25">0.25×</option><option value="0.5">0.5×</option>
+        <option value="1" selected>1×</option><option value="2">2×</option>
+      </select>
+    </div>
+    <p id="info" class="small muted" style="margin-top:10px"></p>
+
+    <h2>Save as</h2>
+    <div class="grid">
+      <div class="card stack">
+        <h3>GIF</h3>
+        <div class="row">
+          <div class="grow"><label for="gw">Width (px)</label><input type="number" id="gw" min="16" inputmode="numeric"></div>
+          <div class="grow"><label for="gfps">Frame rate</label><select id="gfps"></select></div>
+        </div>
+        <label class="check"><input type="checkbox" id="dither" checked> Dithering (smoother gradients)</label>
+        <button type="button" id="makeGif">Create GIF</button>
+        <div class="result" id="gifOut" aria-live="polite"></div>
+      </div>
+      <div class="card stack">
+        <h3>Video</h3>
+        <div><label for="repeat">Length</label>
+          <select id="repeat">
+            <option value="1">Play once</option><option value="2">Repeat 2 times</option>
+            <option value="3">Repeat 3 times</option><option value="5">Repeat 5 times</option>
+          </select>
+        </div>
+        <button type="button" id="makeVideo">Create video</button>
+        <a class="btn secondary" id="original" hidden>Download original video</a>
+        <div class="result" id="videoOut" aria-live="polite"></div>
+      </div>
+    </div>
+  </section>
+
+  <h2>How it works</h2>
+  <p class="small muted">A HEIC photo is compressed with HEVC (H.265), the same codec used for video. An animated HEIC
+    (a HEIF image sequence) is basically a short silent video inside the photo container. This page reads that
+    container in JavaScript and decodes the frames with your browser's own video decoder (WebCodecs). That works in
+    Safari, Chrome and Edge on most recent devices. Firefox can't decode HEVC yet. Transparency, as in iPhone stickers,
+    is kept in the player and in the GIF. Videos get a white background.</p>
+  <p class="small muted">Samsung and Google motion photos hide a short MP4 clip inside the picture. It is extracted
+    as it is, so "Download original video" gives you the clip without any loss. iPhone Live Photos are different:
+    the movement is in a separate .MOV file next to the HEIC. Export the photo from the Photos app with "Export
+    Unmodified Original", or AirDrop it to a Mac, then drop the .MOV here.</p>
+  <p class="small muted">GIFs use one palette of up to 256 colours, built with the median-cut method, plus optional
+    ordered dithering. They are limited to the first 20 seconds. Videos are recorded in real time while the animation
+    plays, so keep this tab visible until it's done. You get MP4 (H.264) where the browser supports it, otherwise
+    WebM. Videos have no sound.</p>
+</main>
+<script>
+  const $ = s => document.querySelector(s);
+  const MAX_SIDE = 1280;     // ponytail: decoded frames are kept in memory as bitmaps; these two caps keep long
+  const BUDGET = 700e6;      // or huge sequences under ~700 MB. Stream-decode on demand if that ever falls short.
+  const MAX_GIF_MS = 20000;
+  const NO_HEVC = 'Your browser can’t decode HEVC, the video codec inside HEIC files. Open this page in Safari, Chrome or Edge.';
+  const canvas = $('#canvas'), ctx = canvas.getContext('2d'), video = $('#video');
+  let src = null, base = 'animation', cur = 0, timer = null, urls = [], busy = false;
+
+  /* ---------- ISO BMFF (HEIF / MP4) parsing ---------- */
+  const str = (dv, p, n) => String.fromCharCode(...new Uint8Array(dv.buffer, p, n));
+  function boxes(dv, start, end) {
+    const out = [];
+    for (let p = start; p + 8 <= end;) {
+      let size = dv.getUint32(p), hdr = 8;
+      if (size === 1) { size = Number(dv.getBigUint64(p + 8)); hdr = 16; } else if (size === 0) size = end - p;
+      if (size < hdr || p + size > end) break;
+      out.push({ type: str(dv, p + 4, 4), start: p, data: p + hdr, end: p + size });
+      p += size;
+    }
+    return out;
+  }
+  const child = (dv, box, type) => box && boxes(dv, box.data, box.end).find(b => b.type === type);
+  const hex = b => b.toString(16).padStart(2, '0');
+
+  function hevcCodec(type, c) { // RFC 6381 codec string from the hvcC record
+    let flags = (c[2] << 24 | c[3] << 16 | c[4] << 8 | c[5]) >>> 0, rev = 0;
+    for (let i = 0; i < 32; i++) { rev = (rev << 1 | flags & 1) >>> 0; flags >>>= 1; }
+    const cons = [...c.subarray(6, 12)];
+    while (cons.length && !cons.at(-1)) cons.pop();
+    return [type, ['', 'A', 'B', 'C'][c[1] >> 6] + (c[1] & 31), rev.toString(16), (c[1] & 32 ? 'H' : 'L') + c[12],
+      ...cons.map(b => b.toString(16))].join('.');
+  }
+
+  function readTrack(dv, trak) {
+    const mdia = child(dv, trak, 'mdia'), stbl = child(dv, child(dv, mdia, 'minf'), 'stbl'), stsd = child(dv, stbl, 'stsd');
+    if (!stsd) return null;
+    const handler = str(dv, child(dv, mdia, 'hdlr').data + 8, 4);
+    const mdhd = child(dv, mdia, 'mdhd'), scale = dv.getUint32(mdhd.data + (dv.getUint8(mdhd.data) ? 20 : 12));
+    const entry = boxes(dv, stsd.data + 8, stsd.end)[0];
+    const inner = entry ? boxes(dv, entry.data + 78, entry.end) : [];
+    const cfg = inner.find(b => b.type === 'hvcC' || b.type === 'avcC');
+    if (!cfg) return null;
+    const desc = new Uint8Array(dv.buffer, cfg.data, cfg.end - cfg.data);
+    const auxi = inner.find(b => b.type === 'auxi');
+    const u32 = (box, at) => dv.getUint32(box.data + at);
+
+    const stsz = child(dv, stbl, 'stsz'), fixed = u32(stsz, 4), count = u32(stsz, 8);
+    const sizes = Array.from({ length: count }, (_, i) => fixed || u32(stsz, 12 + i * 4));
+    const stco = child(dv, stbl, 'stco'), co64 = child(dv, stbl, 'co64');
+    const chunks = stco ? Array.from({ length: u32(stco, 4) }, (_, i) => u32(stco, 8 + i * 4))
+      : Array.from({ length: u32(co64, 4) }, (_, i) => Number(dv.getBigUint64(co64.data + 8 + i * 8)));
+    const stsc = child(dv, stbl, 'stsc'), runs = u32(stsc, 4), offsets = [];
+    for (let i = 0; i < runs; i++) {
+      const first = u32(stsc, 8 + i * 12), per = u32(stsc, 12 + i * 12);
+      const next = i + 1 < runs ? u32(stsc, 8 + (i + 1) * 12) : chunks.length + 1;
+      for (let c = first; c < next; c++)
+        for (let k = 0, off = chunks[c - 1]; k < per && offsets.length < count; k++) { offsets.push(off); off += sizes[offsets.length - 1]; }
+    }
+    const stts = child(dv, stbl, 'stts'), dts = [];
+    let t = 0;
+    for (let i = 0; i < u32(stts, 4); i++)
+      for (let k = 0, n = u32(stts, 8 + i * 8), d = u32(stts, 12 + i * 8); k < n; k++) { dts.push(t); t += d; }
+    const ctts = child(dv, stbl, 'ctts'), cts = [];
+    if (ctts) for (let i = 0; i < u32(ctts, 4); i++)
+      for (let k = 0, n = u32(ctts, 8 + i * 8); k < n; k++) cts.push(dv.getInt32(ctts.data + 12 + i * 8));
+    const stss = child(dv, stbl, 'stss');
+    const sync = stss && new Set(Array.from({ length: u32(stss, 4) }, (_, i) => u32(stss, 8 + i * 4)));
+
+    return {
+      handler,
+      alpha: !!auxi && /alpha|auxid:1\b/.test(str(dv, auxi.data, auxi.end - auxi.data)), // Apple writes "urn:mpeg:hevc:2015:auxid:1"
+      codec: cfg.type === 'hvcC' ? hevcCodec(entry.type, desc) : 'avc1.' + [...desc.subarray(1, 4)].map(hex).join(''),
+      description: desc,
+      w: dv.getUint16(entry.data + 24), h: dv.getUint16(entry.data + 26),
+      totalUs: Math.round(t * 1e6 / scale),
+      samples: sizes.map((size, i) => ({
+        size, offset: offsets[i], key: !sync || sync.has(i + 1),
+        t: Math.round(((dts[i] ?? t) + (cts[i] || 0)) * 1e6 / scale),
+      })).filter(s => s.offset !== undefined && s.offset + s.size <= dv.byteLength),
+    };
+  }
+
+  function embeddedVideo(u8, dv, top) {
+    const mpvd = top.find(b => b.type === 'mpvd');                  // Samsung: MP4 inside an 'mpvd' box
+    if (mpvd) return u8.subarray(mpvd.data, mpvd.end);
+    const at = top.findIndex((b, i) => i > 0 && b.type === 'ftyp'); // Google: MP4 appended after the photo
+    if (at > 0) return u8.subarray(top[at].start);
+    for (let i = 8; i + 8 < u8.length; i++)                         // anything else, e.g. JPEG motion photos
+      if (u8[i] === 0x66 && u8[i + 1] === 0x74 && u8[i + 2] === 0x79 && u8[i + 3] === 0x70) {
+        const size = dv.getUint32(i - 4);
+        if (size >= 16 && size <= 64 && /^(mp4|iso|avc|qt|M4V|MSNV|3g)/.test(str(dv, i + 4, 4))) return u8.subarray(i - 4);
+      }
+  }
+
+  /* ---------- Decoding ---------- */
+  async function decode(buf, track, w, h) {
+    const cfg = { codec: track.codec, description: track.description };
+    if (!('VideoDecoder' in window) || !(await VideoDecoder.isConfigSupported(cfg).catch(() => ({}))).supported) throw new Error(NO_HEVC);
+    const out = [], oc = new OffscreenCanvas(w, h), g = oc.getContext('2d');
+    const dec = new VideoDecoder({
+      output: f => { g.drawImage(f, 0, 0, w, h); out.push({ t: f.timestamp, bmp: oc.transferToImageBitmap() }); f.close(); },
+      error: () => {},
+    });
+    dec.configure(cfg);
+    for (const s of track.samples)
+      dec.decode(new EncodedVideoChunk({ type: s.key ? 'key' : 'delta', timestamp: s.t, data: new Uint8Array(buf, s.offset, s.size) }));
+    await dec.flush().catch(() => { throw new Error('This file looks damaged: some frames could not be decoded.'); });
+    dec.close();
+    return out.sort((a, b) => a.t - b.t);
+  }
+
+  function withAlpha(color, alpha, w, h) {
+    const oc = new OffscreenCanvas(w, h), g = oc.getContext('2d', { willReadFrequently: true });
+    g.drawImage(alpha, 0, 0);
+    const a = g.getImageData(0, 0, w, h).data;
+    g.clearRect(0, 0, w, h);
+    g.drawImage(color, 0, 0);
+    const img = g.getImageData(0, 0, w, h);
+    for (let i = 3; i < a.length; i += 4) img.data[i] = a[i - 3]; // the alpha track is greyscale: its brightness is the opacity
+    g.putImageData(img, 0, 0);
+    color.close(); alpha.close();
+    return oc.transferToImageBitmap();
+  }
+
+  /* ---------- Loading ---------- */
+  function status(msg, bad) { $('#status').textContent = msg; $('#status').className = 'small' + (bad ? ' bad' : ''); }
+
+  function reset() {
+    clearTimeout(timer);
+    src?.frames?.forEach(f => f.bmp.close());
+    urls.forEach(u => URL.revokeObjectURL(u));
+    urls = []; src = null; cur = 0;
+    video.pause(); video.removeAttribute('src'); video.load();
+    $('#player').hidden = true;
+    $('#gifOut').innerHTML = $('#videoOut').innerHTML = '';
+    $('#original').hidden = true;
+  }
+
+  async function load(file) {
+    if (busy) return;
+    reset();
+    base = file.name.replace(/\.[^.]+$/, '') || 'animation';
+    status('Reading ' + file.name + '…');
+    try {
+      if (file.type.startsWith('video/') || /\.(mp4|mov|m4v)$/i.test(file.name)) return await showVideo(file, 'Video', false);
+      const buf = await file.arrayBuffer(), dv = new DataView(buf), u8 = new Uint8Array(buf);
+      const top = buf.byteLength > 12 && str(dv, 4, 4) === 'ftyp' ? boxes(dv, 0, buf.byteLength) : [];
+      const second = top.findIndex((b, i) => i > 0 && b.type === 'ftyp'); // an appended MP4 has its own boxes
+      const moov = (second > 0 ? top.slice(0, second) : top).find(b => b.type === 'moov');
+      const tracks = moov ? boxes(dv, moov.data, moov.end).filter(b => b.type === 'trak').map(t => readTrack(dv, t)).filter(Boolean) : [];
+      const color = tracks.find(t => (t.handler === 'pict' || t.handler === 'vide') && t.samples.length);
+      if (color && color.samples.length > 1) return await showSequence(buf, color, tracks.find(t => t.handler === 'auxv' && t.alpha));
+      const clip = embeddedVideo(u8, dv, top);
+      if (clip) return await showVideo(new Blob([clip], { type: 'video/mp4' }), 'Motion photo', true);
+      status('No animation found in this file. If it’s an iPhone Live Photo, the movement is in a separate .MOV file: drop that instead.', true);
+    } catch (e) {
+      reset();
+      status(e.message || 'This file could not be read.', true);
+    }
+  }
+
+  async function showSequence(buf, color, alphaTrack) {
+    const n = color.samples.length;
+    const k = Math.min(1, MAX_SIDE / Math.max(color.w, color.h), Math.sqrt(BUDGET / (n * color.w * color.h * 4 * (alphaTrack ? 2 : 1))));
+    const w = Math.max(1, Math.round(color.w * k)), h = Math.max(1, Math.round(color.h * k));
+    status(`Decoding ${n} frames…`);
+    let frames = await decode(buf, color, w, h);
+    // Transparency lives in a second, greyscale track. If the browser can't decode it, show the frames without it.
+    const alpha = alphaTrack ? await decode(buf, alphaTrack, w, h).catch(() => null) : null;
+    if (alpha) frames = frames.map((f, i) => alpha[i] ? { t: f.t, bmp: withAlpha(f.bmp, alpha[i].bmp, w, h) } : f);
+    if (!frames.length) throw new Error('No frames could be decoded from this file.');
+    const t0 = frames[0].t;
+    frames.forEach((f, i) => {
+      f.start = (f.t - t0) / 1000;
+      f.d = ((frames[i + 1]?.t ?? t0 + color.totalUs) - f.t) / 1000;
+      if (!(f.d > 0)) f.d = frames[i - 1]?.d || 100;
+      f.d = Math.max(f.d, 10);
+    });
+    const dur = frames.reduce((s, f) => s + f.d, 0);
+    src = { kind: 'seq', frames, w, h, dur, alpha: !!alpha };
+    canvas.width = w; canvas.height = h;
+    canvas.hidden = false; video.hidden = true; $('#seqControls').hidden = false;
+    $('#scrub').max = frames.length - 1;
+    $('#info').textContent = `Animated HEIC · ${frames.length} frames · ${color.w}×${color.h} · ${(dur / 1000).toFixed(2)} s · `
+      + `${(frames.length / dur * 1000).toFixed(1)} fps${src.alpha ? ' · transparent' : ''}${k < 1 ? ` · shown at ${w}×${h}` : ''}`;
+    ready([['', 'Original timing'], [10, '10 fps'], [15, '15 fps'], [20, '20 fps'], [25, '25 fps']]);
+    show(0); setPlaying(true);
+  }
+
+  async function showVideo(blob, label, embedded) {
+    const url = URL.createObjectURL(blob);
+    urls.push(url);
+    video.src = url;
+    await new Promise((ok, fail) => {
+      video.onloadeddata = ok;
+      video.onerror = () => fail(new Error(embedded
+        ? 'A video was found inside this photo, but your browser can’t play its format.'
+        : 'Your browser can’t play this video format.'));
+    });
+    canvas.hidden = true; video.hidden = false; $('#seqControls').hidden = true;
+    const dur = isFinite(video.duration) ? video.duration * 1000 : 0;
+    src = { kind: 'video', w: video.videoWidth, h: video.videoHeight, dur, alpha: false };
+    if (embedded) Object.assign($('#original'), { href: url, download: base + '-motion.mp4', hidden: false });
+    $('#info').textContent = `${label} · ${src.w}×${src.h} · ${(dur / 1000).toFixed(2)} s`
+      + (embedded ? ` · the clip is ${(blob.size / 1048576).toFixed(2)} MB of the file` : '');
+    ready([[10, '10 fps'], [15, '15 fps'], [20, '20 fps'], [25, '25 fps']], '15');
+    video.play().catch(() => {});
+  }
+
+  function ready(rates, rate = '') {
+    $('#gfps').innerHTML = rates.map(([v, t]) => `<option value="${v}">${t}</option>`).join('');
+    $('#gfps').value = rate;
+    $('#gw').value = Math.min(480, src.w);
+    $('#gw').max = src.w;
+    $('#makeGif').disabled = !src.dur;
+    $('#player').hidden = false;
+    status('');
+  }
+
+  /* ---------- Player (sequences) ---------- */
+  function show(i) {
+    cur = i;
+    ctx.clearRect(0, 0, src.w, src.h);
+    ctx.drawImage(src.frames[i].bmp, 0, 0);
+    $('#scrub').value = i;
+    $('#frameNo').value = `${i + 1} / ${src.frames.length}`;
+  }
+  function tick() { show((cur + 1) % src.frames.length); timer = setTimeout(tick, src.frames[cur].d / $('#speed').value); }
+  function setPlaying(on) {
+    clearTimeout(timer);
+    timer = on ? setTimeout(tick, src.frames[cur].d / $('#speed').value) : null;
+    $('#play').textContent = on ? 'Pause' : 'Play';
+  }
+  $('#play').onclick = () => setPlaying(!timer);
+  $('#scrub').oninput = e => { setPlaying(false); show(+e.target.value); };
+  $('#speed').onchange = () => timer && setPlaying(true);
+
+  /* ---------- Frame access for export ---------- */
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  async function seek(ms) {
+    const done = new Promise(r => video.addEventListener('seeked', r, { once: true }));
+    video.currentTime = ms / 1000;
+    await Promise.race([done, sleep(2000)]);
+  }
+  async function imageAt(ms) {
+    if (src.kind === 'video') { await seek(ms); return video; }
+    let i = 0;
+    while (i + 1 < src.frames.length && src.frames[i + 1].start <= ms) i++;
+    return src.frames[i].bmp;
+  }
+  function plan(fps) {
+    if (src.kind === 'seq' && !fps) {
+      const list = src.frames.filter(f => f.start < MAX_GIF_MS);
+      return list.map(f => ({ at: f.start, ms: f.d }));
+    }
+    const step = 1000 / fps, n = Math.max(1, Math.round(Math.min(src.dur, MAX_GIF_MS) / step));
+    return Array.from({ length: n }, (_, k) => ({ at: k * step, ms: step }));
+  }
+
+  /* ---------- GIF encoder ---------- */
+  function medianCut(px, n) {
+    const box = b => {
+      const lo = [255, 255, 255], hi = [0, 0, 0];
+      for (const p of b) for (let c = 0; c < 3; c++) { const v = p >> (16 - 8 * c) & 255; if (v < lo[c]) lo[c] = v; if (v > hi[c]) hi[c] = v; }
+      const r = hi.map((x, c) => x - lo[c]), c = r.indexOf(Math.max(...r));
+      return { b, c, score: r[c] * Math.sqrt(b.length) };
+    };
+    const list = [box(px)];
+    while (list.length < n) {
+      list.sort((a, b) => b.score - a.score);
+      const { b, c, score } = list[0];
+      if (!score || b.length < 2) break;
+      const sh = 16 - 8 * c;
+      b.sort((x, y) => (x >> sh & 255) - (y >> sh & 255));
+      list.splice(0, 1, box(b.slice(0, b.length >> 1)), box(b.slice(b.length >> 1)));
+    }
+    return list.map(({ b }) => {
+      let r = 0, g = 0, bl = 0;
+      for (const p of b) { r += p >> 16 & 255; g += p >> 8 & 255; bl += p & 255; }
+      return [r / b.length | 0, g / b.length | 0, bl / b.length | 0];
+    });
+  }
+
+  function lzw(idx) { // GIF LZW with 8-bit minimum code size
+    const out = [], clear = 256, eoi = 257;
+    let size = 9, next = 258, cur = 0, bits = 0, dict = new Map();
+    const emit = code => { cur |= code << bits; bits += size; while (bits >= 8) { out.push(cur & 255); cur >>>= 8; bits -= 8; } };
+    emit(clear);
+    let prefix = idx[0];
+    for (let i = 1; i < idx.length; i++) {
+      const k = idx[i], key = prefix << 8 | k, code = dict.get(key);
+      if (code !== undefined) { prefix = code; continue; }
+      emit(prefix);
+      if (next === 4096) { emit(clear); dict = new Map(); next = 258; size = 9; }
+      else { if (next >= 1 << size) size++; dict.set(key, next++); }
+      prefix = k;
+    }
+    emit(prefix); emit(eoi);
+    if (bits) out.push(cur & 255);
+    const blocks = [];
+    for (let i = 0; i < out.length; i += 255) blocks.push(Math.min(255, out.length - i), ...out.slice(i, i + 255));
+    return Uint8Array.from([8, ...blocks, 0]);
+  }
+
+  async function makeGif(progress) {
+    const w = Math.max(16, Math.min(src.w, Math.round(+$('#gw').value) || 480)), h = Math.max(1, Math.round(w * src.h / src.w));
+    const frames = plan(+$('#gfps').value), dither = $('#dither').checked, alpha = src.alpha;
+    const g = new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true });
+    const grab = img => { g.clearRect(0, 0, w, h); g.drawImage(img, 0, 0, w, h); return g.getImageData(0, 0, w, h).data; };
+
+    // One palette for the whole GIF, from 8 frames spread over the animation (no colour flicker between frames).
+    const samples = [], stride = Math.max(1, Math.round(w * h * 8 / 80000));
+    for (let s = 0; s < 8; s++) {
+      const d = grab(await imageAt(frames[Math.floor(s * frames.length / 8)].at));
+      for (let i = 0; i < d.length; i += 4 * stride) if (d[i + 3] >= 128) samples.push(d[i] << 16 | d[i + 1] << 8 | d[i + 2]);
+    }
+    const pal = medianCut(samples.length ? samples : [0], alpha ? 255 : 256);
+    const cache = new Int16Array(32768).fill(-1);
+    const near = (r, gr, b) => {
+      const key = r >> 3 << 10 | gr >> 3 << 5 | b >> 3;
+      if (cache[key] < 0) {
+        let best = 0, bd = Infinity;
+        pal.forEach(([pr, pg, pb], j) => { const d = 2 * (pr - r) ** 2 + 4 * (pg - gr) ** 2 + 3 * (pb - b) ** 2; if (d < bd) { bd = d; best = j; } });
+        cache[key] = best;
+      }
+      return cache[key];
+    };
+    const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+    const c8 = v => v < 0 ? 0 : v > 255 ? 255 : v;
+
+    const le = n => [n & 255, n >> 8 & 255];
+    const table = new Uint8Array(768);
+    pal.forEach((p, i) => table.set(p, i * 3));
+    const parts = [new TextEncoder().encode('GIF89a'), Uint8Array.from([...le(w), ...le(h), 0xF7, 0, 0]), table,
+      Uint8Array.from([0x21, 0xFF, 11, ...new TextEncoder().encode('NETSCAPE2.0'), 3, 1, 0, 0, 0])];
+    const idx = new Uint8Array(w * h);
+    let elapsed = 0, written = 0;
+    for (let f = 0; f < frames.length; f++) {
+      const d = grab(await imageAt(frames[f].at));
+      for (let y = 0, p = 0; y < h; y++) for (let x = 0; x < w; x++, p++) {
+        const i = p * 4;
+        if (alpha && d[i + 3] < 128) { idx[p] = 255; continue; }
+        const o = dither ? (BAYER[(y & 3) * 4 + (x & 3)] - 7.5) * 2.5 : 0;
+        idx[p] = near(c8(d[i] + o), c8(d[i + 1] + o), c8(d[i + 2] + o));
+      }
+      elapsed += frames[f].ms;
+      const cs = Math.max(2, Math.round(elapsed / 10) - written); // GIF delays are in 1/100 s: carry the rounding
+      written += cs;
+      parts.push(Uint8Array.from([0x21, 0xF9, 4, alpha ? 0x09 : 0x04, ...le(cs), 255, 0, 0x2C, 0, 0, 0, 0, ...le(w), ...le(h), 0]), lzw(idx));
+      progress((f + 1) / frames.length);
+      await sleep(0);
+    }
+    parts.push(Uint8Array.of(0x3B));
+    return new Blob(parts, { type: 'image/gif' });
+  }
+
+  /* ---------- Video export (real-time recording of a canvas) ---------- */
+  async function makeVideo(progress) {
+    const repeat = +$('#repeat').value, w = src.w & ~1 || 2, h = src.h & ~1 || 2; // H.264 needs even sizes
+    const c = Object.assign(document.createElement('canvas'), { width: w, height: h }), g = c.getContext('2d');
+    const draw = img => { g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); g.drawImage(img, 0, 0, w, h); };
+    const mimeType = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find(t => MediaRecorder.isTypeSupported(t));
+    if (src.kind === 'video') { video.pause(); video.loop = false; await seek(0); }
+    draw(src.kind === 'seq' ? src.frames[0].bmp : video);
+    const rec = new MediaRecorder(c.captureStream(30), { mimeType, videoBitsPerSecond: 8e6 }), parts = [];
+    rec.ondataavailable = e => e.data.size && parts.push(e.data);
+    const stopped = new Promise(r => (rec.onstop = r));
+    rec.start();
+    for (let r = 0; r < repeat; r++) {
+      if (src.kind === 'seq') for (const f of src.frames) { draw(f.bmp); await sleep(f.d); }
+      else {
+        await seek(0);
+        await new Promise(done => {
+          const step = () => { draw(video); video.ended || video.paused ? done() : requestAnimationFrame(step); };
+          video.play().then(step, done);
+        });
+      }
+      progress((r + 1) / repeat);
+    }
+    rec.stop();
+    await stopped;
+    return new Blob(parts, { type: rec.mimeType.split(';')[0] });
+  }
+
+  async function run(btn, out, job, label) {
+    busy = true;
+    $('#makeGif').disabled = $('#makeVideo').disabled = true;
+    const text = btn.textContent;
+    if (src.kind === 'video') video.pause();
+    try {
+      const blob = await job(p => (btn.textContent = `${label}… ${Math.round(p * 100)}%`));
+      const url = URL.createObjectURL(blob), ext = blob.type.split('/')[1].replace('quicktime', 'mov');
+      urls.push(url);
+      out.innerHTML = blob.type === 'image/gif' ? '<img alt="GIF result">' : '<video controls loop muted playsinline autoplay></video>';
+      out.firstChild.src = url;
+      out.insertAdjacentHTML('beforeend', `<a class="btn secondary small"></a>`);
+      Object.assign(out.lastChild, { href: url, download: `${base}.${ext}`, textContent: `Download ${ext.toUpperCase()} · ${(blob.size / 1048576).toFixed(2)} MB` });
+    } catch (e) {
+      out.innerHTML = '<p class="small bad"></p>';
+      out.firstChild.textContent = 'Export failed: ' + (e.message || e);
+    } finally {
+      btn.textContent = text;
+      busy = false;
+      if (src?.kind === 'video') { video.loop = true; video.play().catch(() => {}); }
+      $('#makeGif').disabled = !src?.dur;
+      $('#makeVideo').disabled = false;
+    }
+  }
+  $('#makeGif').onclick = e => run(e.target, $('#gifOut'), makeGif, 'Creating GIF');
+  $('#makeVideo').onclick = e => run(e.target, $('#videoOut'), makeVideo, 'Recording');
+
+  /* ---------- Input ---------- */
+  $('#file').onchange = e => { if (e.target.files[0]) load(e.target.files[0]); e.target.value = ''; };
+  addEventListener('dragover', e => { e.preventDefault(); $('#drop').classList.add('over'); });
+  addEventListener('dragleave', e => { if (!e.relatedTarget) $('#drop').classList.remove('over'); });
+  addEventListener('drop', e => { e.preventDefault(); $('#drop').classList.remove('over'); if (e.dataTransfer.files[0]) load(e.dataTransfer.files[0]); });
+  $('#sample').onclick = async () => {
+    const blob = await fetch('sample.heic').then(r => r.ok ? r.blob() : Promise.reject()).catch(() => null);
+    blob ? load(new File([blob], 'sample.heic', { type: 'image/heic-sequence' })) : status('The sample could not be loaded.', true);
+  };
+</script>
+</body>
+</html>

@@ -7,6 +7,7 @@ and what is better done privately in the browser than on an upload site.
 
 ## Images & Media
 - [x] Image compressor & resizer → `image-compressor`
+- [x] Animated HEIC viewer & GIF/video converter → `animated-heic`
 - [ ] Image format converter (HEIC/PNG/JPEG/WebP where the browser can decode)
 - [ ] Remove EXIF / GPS metadata from photos, with a view of what was there
 - [ ] Favicon generator (PNG sizes + .ico from an image or emoji/text)
