@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CSV Viewer — tools</title>
+<meta name="description" content="Open CSV and TSV files as a clean table: search, filter, sort and export to CSV or JSON. Runs in your browser, nothing is uploaded.">
+<link rel="icon" href="../assets/favicon.svg">
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/site.js" defer></script>
+<style>
+  #viewer { margin-top: 24px; }
+  /* Wide tables may grow past the text column, up to the window width. */
+  .sheet { position: relative; left: 50%; transform: translateX(-50%); width: max-content; min-width: 100%; max-width: min(96vw, 1400px);
+    max-height: 70vh; overflow: auto; margin-top: 16px; border: 1px solid var(--line); border-radius: var(--radius); }
+  .sheet table { border-collapse: separate; border-spacing: 0; width: max-content; min-width: 100%; }
+  .sheet th { position: sticky; top: 0; background: var(--soft); padding: 0; }
+  .sheet th button { width: 100%; justify-content: flex-start; padding: 9px 10px; border: 0; border-radius: 0; background: none; color: var(--fg); font-size: 0.8rem; }
+  .sheet th button:focus-visible { outline-offset: -2px; }
+  .sheet td { max-width: 380px; vertical-align: top; white-space: pre-wrap; overflow-wrap: break-word; }
+  .sheet td.num { text-align: right; font-family: var(--mono); white-space: nowrap; }
+  .sheet th.num button { justify-content: flex-end; }
+  .sheet .n { color: var(--muted); font-size: 0.75rem; text-align: right; white-space: nowrap; padding: 8px 10px; }
+  .sheet tr:last-child td { border-bottom: 0; }
+  .pager { align-items: center; margin-top: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>CSV Viewer</h1>
+  <p class="lead">Open a CSV file as a clean table, then search, filter and sort it, and save the result as CSV or JSON.
+    Handy when a spreadsheet app is too much, or gets the columns wrong. Your file never leaves your device.</p>
+
+  <label class="dropzone" id="drop">
+    <input type="file" id="file" class="sr-only" accept=".csv,.tsv,.tab,.txt,text/csv,text/tab-separated-values,text/plain">
+    <strong>Drop a CSV file here</strong> or click to choose<br>
+    <span class="small">.csv, .tsv or .txt · you can also paste cells or text with Ctrl/⌘ + V</span>
+  </label>
+  <p class="small muted" style="margin-top:10px">No file at hand? <button type="button" class="secondary small" id="sample">Try a sample</button></p>
+  <p id="status" class="small" aria-live="polite"></p>
+
+  <section id="viewer" hidden>
+    <div class="row">
+      <div class="grow"><label for="q">Search</label><input type="search" id="q" placeholder="Search rows…" autocomplete="off"></div>
+      <div class="grow"><label for="col">In</label><select id="col"></select></div>
+      <div class="grow"><label for="sep">Separator</label>
+        <select id="sep">
+          <option value="">Automatic</option><option value=",">Comma ,</option><option value=";">Semicolon ;</option>
+          <option value="&#9;">Tab</option><option value="|">Pipe |</option>
+        </select>
+      </div>
+    </div>
+    <label class="check" style="margin-top:14px"><input type="checkbox" id="header" checked> First row contains the column names</label>
+
+    <div class="sheet" id="sheet" tabindex="0" role="region" aria-label="Table"></div>
+
+    <div class="row pager">
+      <span class="grow small muted" id="count" aria-live="polite"></span>
+      <button type="button" class="secondary small" id="prev">← Previous</button>
+      <button type="button" class="secondary small" id="next">Next →</button>
+    </div>
+
+    <h2>Export</h2>
+    <p class="small muted">Exports contain the rows you see: filtered by your search and in the current order.</p>
+    <div class="row">
+      <button type="button" id="toCsv">Download CSV</button>
+      <button type="button" class="secondary" id="toJson">Download JSON</button>
+      <button type="button" class="secondary" id="toClip">Copy for spreadsheets</button>
+    </div>
+  </section>
+
+  <h2>How it works</h2>
+  <p class="small muted">The file is read and parsed by your browser, so nothing is uploaded. The separator (comma,
+    semicolon, tab or pipe) is found by checking which one splits the first rows into the same number of columns; pick it
+    yourself if the guess is wrong. Quoted values, line breaks inside cells and accented letters from older Excel files
+    (Windows-1252) are handled.</p>
+  <p class="small muted">Click a column name to sort: once for ascending, twice for descending, three times for the
+    original order. Columns made only of numbers are sorted by value, in both the 1,234.56 and the 1.234,56 style. Dates
+    are sorted as text, so only the year-month-day format gives the right order. CSV exports use commas and UTF-8, which
+    Excel, Numbers and Google Sheets can open.</p>
+</main>
+<script>
+  const $ = s => document.querySelector(s);
+  const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+  const PAGE = 100;
+  const NAMES = { ',': 'comma', ';': 'semicolon', '\t': 'tab', '|': 'pipe' };
+  let raw = '', base = 'table', used = ',', names = [], rows = [], view = [], numeric = [], sort = { col: -1, dir: 1 }, page = 0;
+
+  /* ---------- Parsing ---------- */
+  function parseCsv(text, sep) { // RFC 4180, plus tolerance for stray quotes and any line ending
+    const out = [], n = text.length;
+    let row = [], i = 0;
+    const toEnd = () => { const s = i; while (i < n && text[i] !== sep && text[i] !== '\n' && text[i] !== '\r') i++; return text.slice(s, i); };
+    while (i < n) {
+      let val = '';
+      if (text[i] === '"') {
+        for (i++; ;) {
+          const q = text.indexOf('"', i);
+          if (q < 0) { val += text.slice(i); i = n; break; } // never closed: take the rest
+          val += text.slice(i, q);
+          i = q + 1;
+          if (text[i] !== '"') break;
+          val += '"'; i++;
+        }
+      }
+      row.push(val + toEnd());
+      if (i < n && text[i] === sep) { if (++i === n) row.push(''); continue; }
+      if (text[i] === '\r') i++;
+      if (text[i] === '\n') i++;
+      out.push(row);
+      row = [];
+    }
+    if (row.length) out.push(row);
+    return out.filter(r => r.length > 1 || r[0].trim() !== '');
+  }
+
+  function detect(text) {
+    const head = text.slice(0, 65536);
+    let best = ',', top = 0;
+    for (const sep of Object.keys(NAMES)) {
+      const r = parseCsv(head, sep).slice(0, 100);
+      if (head.length < text.length && r.length > 1) r.pop(); // the last row may be cut
+      if (!r.length) continue;
+      const share = n => r.filter(x => x.length === n).length / r.length;
+      // Same column count as the first row; if that has one column (a title line), count the most common width at half weight.
+      const common = r.map(x => x.length).sort((a, b) => share(b) - share(a))[0];
+      const score = r[0].length > 1 ? share(r[0].length) + r[0].length / 1e4 : common > 1 ? share(common) / 2 : 0;
+      if (score > top) { top = score; best = sep; }
+    }
+    return best;
+  }
+
+  function decode(buf) {
+    const b = new Uint8Array(buf);
+    if (b[0] === 0x50 && b[1] === 0x4B || b[0] === 0xD0 && b[1] === 0xCF)
+      throw new Error('This is a spreadsheet file, not a CSV. Open it in its app and use “Save as” or “Export” to CSV first.');
+    if (b[0] === 0xFF && b[1] === 0xFE) return new TextDecoder('utf-16le').decode(b);
+    if (b[0] === 0xFE && b[1] === 0xFF) return new TextDecoder('utf-16be').decode(b);
+    try { return new TextDecoder('utf-8', { fatal: true }).decode(b); } catch { return new TextDecoder('windows-1252').decode(b); }
+  }
+
+  /* ---------- Numbers: 1,234.56 and 1.234,56 ---------- */
+  const clean = v => v.replace(/[\s'’€$£%]/g, '');
+  const isNum = v => /^[-+]?(\d+|\d{1,3}(,\d{3})+|\d{1,3}(\.\d{3})+)([.,]\d+)?$/.test(v) && !/^[-+]?0\d/.test(v); // 00123 is a code
+  function numberReader(c) { // returns a parser for the column, or null if it isn't numeric
+    let comma = false, dot = false, any = false;
+    for (const r of rows) {
+      const v = clean(r[c]);
+      if (!v) continue;
+      if (!isNum(v)) return null;
+      any = true;
+      if (/\..*,/.test(v) || /,(\d{1,2}|\d{4,})$/.test(v)) comma = true;
+      else if (/,.*\./.test(v) || /\.(\d{1,2}|\d{4,})$/.test(v)) dot = true;
+    }
+    if (!any) return null;
+    const dec = comma ? ',' : dot ? '.' : used === ';' ? ',' : '.'; // semicolon files come from decimal-comma countries
+    return v => { const x = clean(v); return x ? +(dec === ',' ? x.replace(/\./g, '').replace(',', '.') : x.replace(/,/g, '')) : NaN; };
+  }
+
+  /* ---------- State ---------- */
+  function status(msg, bad) { $('#status').textContent = msg; $('#status').className = 'small' + (bad ? ' bad' : ''); }
+
+  function open(text, name) {
+    raw = text.replace(/^\uFEFF/, '');
+    base = name.replace(/\.[^.]+$/, '') || 'table';
+    $('#sep').value = '';
+    $('#header').checked = true;
+    $('#q').value = '';
+    build();
+  }
+
+  function build() {
+    const hint = /^sep=(.)\r?\n/i.exec(raw); // Excel's own separator line
+    const text = hint ? raw.slice(hint[0].length) : raw;
+    used = $('#sep').value || hint?.[1] || detect(text);
+    $('#sep').options[0].textContent = $('#sep').value ? 'Automatic' : `Automatic (${NAMES[used] || used})`;
+    const all = parseCsv(text, used);
+    $('#viewer').hidden = !all.length;
+    if (!all.length) return status('This file is empty.', true);
+
+    const width = all.reduce((m, r) => Math.max(m, r.length), 0), uneven = all.filter(r => r.length !== all[0].length).length;
+    const head = $('#header').checked ? all.shift() : [], seen = new Set();
+    names = Array.from({ length: width }, (_, i) => { // unique names, so no column gets lost in the JSON
+      const label = head[i]?.trim() || `Column ${i + 1}`;
+      let name = label;
+      for (let k = 2; seen.has(name); k++) name = `${label} (${k})`;
+      seen.add(name);
+      return name;
+    });
+    rows = all.map((r, i) => { while (r.length < width) r.push(''); r.n = i + 1; return r; });
+    numeric = names.map((_, c) => numberReader(c));
+    sort = { col: -1, dir: 1 };
+    $('#col').innerHTML = '<option value="-1">All columns</option>' + names.map((h, i) => `<option value="${i}">${esc(h)}</option>`).join('');
+    status(uneven ? `${uneven.toLocaleString('en')} row${uneven > 1 ? 's have' : ' has'} a different number of cells than the first one. Missing cells are shown empty.` : '');
+    update();
+  }
+
+  function update() {
+    const q = $('#q').value.trim().toLowerCase(), c = +$('#col').value;
+    view = !q ? rows.slice() : rows.filter(r => c < 0 ? r.some(v => v.toLowerCase().includes(q)) : r[c].toLowerCase().includes(q));
+    const { col, dir } = sort;
+    if (col >= 0) {
+      const num = numeric[col], text = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+      const key = new Map(view.map(r => [r, num ? num(r[col]) : r[col].trim()]));
+      const empty = k => k === '' || Number.isNaN(k);
+      view.sort((a, b) => { // empty cells always last
+        const x = key.get(a), y = key.get(b);
+        return empty(x) - empty(y) || (empty(x) ? 0 : dir * (num ? x - y : text.compare(x, y)));
+      });
+    }
+    page = 0;
+    draw();
+  }
+
+  function draw() {
+    const from = page * PAGE, part = view.slice(from, from + PAGE), n = x => x.toLocaleString('en');
+    const cls = i => numeric[i] ? ' class="num"' : '';
+    $('#sheet').innerHTML = `<table><thead><tr><th class="n" scope="col">#</th>${names.map((h, i) => {
+      const on = sort.col === i;
+      return `<th scope="col"${cls(i)}${on ? ` aria-sort="${sort.dir > 0 ? 'ascending' : 'descending'}"` : ''}>`
+        + `<button type="button" data-col="${i}">${esc(h)}${on ? (sort.dir > 0 ? ' ↑' : ' ↓') : ''}</button></th>`;
+    }).join('')}</tr></thead><tbody>${part.map(r => `<tr><td class="n">${r.n}</td>${r.map((v, i) => `<td${cls(i)}>${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+    $('#sheet').scrollTop = 0;
+    $('#count').textContent = (view.length ? `Rows ${n(from + 1)}–${n(from + part.length)} of ${n(view.length)}` : rows.length ? 'No rows match your search' : 'No rows below the column names')
+      + (view.length < rows.length ? ` (${n(rows.length)} in the file)` : '') + ` · ${n(names.length)} column${names.length > 1 ? 's' : ''}`;
+    $('#prev').disabled = !page;
+    $('#next').disabled = from + PAGE >= view.length;
+  }
+
+  /* ---------- Export ---------- */
+  const table = () => $('#header').checked ? [names, ...view] : view;
+  const write = (sep, eol) => table().map(r => r.map(v => v.includes(sep) || /["\r\n]|^\s|\s$/.test(v) ? `"${v.replace(/"/g, '""')}"` : v).join(sep)).join(eol);
+  function save(text, type, ext) {
+    const url = URL.createObjectURL(new Blob([text], { type }));
+    Object.assign(document.createElement('a'), { href: url, download: `${base}-export.${ext}` }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  }
+  const toJson = () => JSON.stringify(view.map(r => Object.fromEntries(names.map((h, i) => [h, r[i]]))), null, 2);
+  $('#toCsv').onclick = () => save('\uFEFF' + write(',', '\r\n'), 'text/csv', 'csv'); // the BOM makes Excel read UTF-8
+  $('#toJson').onclick = () => save(toJson(), 'application/json', 'json');
+  $('#toClip').onclick = async e => {
+    const btn = e.target;
+    const ok = await navigator.clipboard.writeText(write('\t', '\n')).then(() => true, () => false);
+    btn.textContent = ok ? 'Copied' : 'Copy blocked by the browser';
+    setTimeout(() => (btn.textContent = 'Copy for spreadsheets'), 1500);
+  };
+
+  /* ---------- Input ---------- */
+  async function load(file) {
+    status(`Reading ${file.name}…`);
+    try { open(decode(await file.arrayBuffer()), file.name); }
+    catch (e) { $('#viewer').hidden = true; status(e.message || 'This file could not be read.', true); }
+  }
+  $('#file').onchange = e => { if (e.target.files[0]) load(e.target.files[0]); e.target.value = ''; };
+  addEventListener('dragover', e => { e.preventDefault(); $('#drop').classList.add('over'); });
+  addEventListener('dragleave', e => { if (!e.relatedTarget) $('#drop').classList.remove('over'); });
+  addEventListener('drop', e => { e.preventDefault(); $('#drop').classList.remove('over'); if (e.dataTransfer.files[0]) load(e.dataTransfer.files[0]); });
+  addEventListener('paste', e => {
+    if (e.target.closest?.('input:not([type=file]), textarea')) return; // pasting into the search box
+    const file = e.clipboardData.files[0], text = e.clipboardData.getData('text/plain');
+    if (text) open(text, 'pasted'); else if (file) load(file);
+  });
+
+  let wait;
+  $('#q').oninput = () => { clearTimeout(wait); wait = setTimeout(update, 150); };
+  $('#col').onchange = update;
+  $('#sep').onchange = $('#header').onchange = build;
+  $('#prev').onclick = () => { page--; draw(); };
+  $('#next').onclick = () => { page++; draw(); };
+  $('#sheet').onclick = e => {
+    const b = e.target.closest('[data-col]');
+    if (!b) return;
+    const col = +b.dataset.col;
+    sort = sort.col !== col ? { col, dir: 1 } : sort.dir > 0 ? { col, dir: -1 } : { col: -1, dir: 1 };
+    update();
+    $(`#sheet [data-col="${col}"]`).focus();
+  };
+
+  $('#sample').onclick = () => open([
+    'City;Country;Population;Area (km²);Notes', 'Rome;Italy;2.748.109;1.287,36;"Capital; known as the ""Eternal City"""',
+    'Lisbon;Portugal;545.796;100,05;Capital', 'Zürich;Switzerland;436.332;91,90;Largest city, not the capital',
+    'Vienna;Austria;2.005.760;414,78;Capital', 'Bergen;Norway;291.940;464,71;', 'Kraków;Poland;806.201;326,85;"Former capital\nuntil 1596"',
+  ].join('\n'), 'cities.csv');
+</script>
+</body>
+</html>

@@ -21,6 +21,7 @@ and what is better done privately in the browser than on an upload site.
 - [ ] Image to Base64 / data URI
 
 ## Documents
+- [x] CSV viewer with search, sort and export → `csv-viewer`
 - [ ] Images to PDF (JPEG/PNG → single PDF, page size & margins)
 - [ ] Invoice generator (print / save as PDF, saved locally)
 - [ ] Markdown editor with live preview and HTML export
@@ -50,7 +51,7 @@ and what is better done privately in the browser than on an upload site.
 - [ ] Regex tester with match highlighting
 - [ ] Cron expression explainer (next run times)
 - [ ] Unix timestamp converter
-- [ ] CSV ↔ JSON converter
+- [ ] JSON → CSV converter (CSV → JSON is already in `csv-viewer`)
 - [ ] HTML entity encoder/decoder
 - [ ] Number base converter (bin, oct, dec, hex)
 - [ ] Chmod calculator

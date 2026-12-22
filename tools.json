@@ -54,5 +54,13 @@
     "category": "Time & Dates",
     "tags": ["age", "birthday", "date difference", "days between", "how old", "weekdays", "weeks", "countdown", "duration"],
     "added": "2026-12-21"
+  },
+  {
+    "slug": "csv-viewer",
+    "title": "CSV Viewer",
+    "description": "Open CSV and TSV files as a clean table: search, filter, sort and export to CSV or JSON. Nothing is uploaded.",
+    "category": "Documents",
+    "tags": ["csv", "tsv", "table", "spreadsheet", "excel", "json", "separator", "semicolon", "reader", "convert"],
+    "added": "2026-12-22"
   }
 ]
