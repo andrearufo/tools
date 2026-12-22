@@ -66,7 +66,8 @@
   let tools = [], active = 'All';
 
   fetch('tools.json').then(r => r.json()).then(data => {
-    tools = data.sort((a, b) => b.added.localeCompare(a.added));
+    // tools.json is oldest first: reverse, so that on the same day the last one added wins (sort is stable).
+    tools = data.reverse().sort((a, b) => b.added.localeCompare(a.added));
     const newest = tools[0];
     if (newest) $('#latest').innerHTML = `${tools.length} tool${tools.length > 1 ? 's' : ''} · latest: <a href="${esc(newest.slug)}/">${esc(newest.title)}</a>, ${fmtDate(newest.added)}`;
     $('#q').placeholder = `Search ${tools.length} tools…`;
