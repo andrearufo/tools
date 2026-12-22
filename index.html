@@ -28,6 +28,9 @@
   .tool small { color: var(--muted); font-size: 0.75rem; margin-top: 6px; }
   .new { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 99px; background: var(--fg); color: var(--bg); font-size: 0.68rem; font-weight: 600; vertical-align: 2px; }
   #empty { display: none; }
+  .ask { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 32px; margin-top: 48px; padding: 20px; }
+  .ask > :first-child { flex: 1 1 320px; }
+  .ask p { margin: 4px 0 0; color: var(--muted); font-size: 0.92rem; }
 </style>
 </head>
 <body data-home>
@@ -43,6 +46,14 @@
   </div>
   <div id="list"></div>
   <p id="empty" class="muted">No tool matches your search.</p>
+  <aside class="panel ask">
+    <div><strong>Need a tool that isn’t here?</strong>
+      <p>Tell me what you’re trying to do. If it can run in a browser, I’ll try to build it: there’s a new one every day, after all.</p></div>
+    <div class="row">
+      <a class="btn small" href="https://rufo.dev/en/#contact">Tell me about it</a>
+      <a class="btn secondary small" href="https://github.com/andrearufo/tools/issues/new">Open a GitHub issue</a>
+    </div>
+  </aside>
   <noscript><p>This index needs JavaScript. Browse the folders on <a href="https://github.com/andrearufo/tools">GitHub</a>.</p></noscript>
 </main>
 <script>
