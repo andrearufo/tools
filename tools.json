@@ -62,5 +62,13 @@
     "category": "Documents",
     "tags": ["csv", "tsv", "table", "spreadsheet", "excel", "json", "separator", "semicolon", "reader", "convert"],
     "added": "2026-12-22"
+  },
+  {
+    "slug": "password-generator",
+    "title": "Password Generator",
+    "description": "Strong random passwords and PINs with the length and characters you choose, made on your device and never stored.",
+    "category": "Security & Privacy",
+    "tags": ["password", "pin", "random", "secure", "strong", "entropy", "generator", "login", "symbols"],
+    "added": "2026-12-22"
   }
 ]

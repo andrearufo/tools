@@ -98,7 +98,7 @@ and what is better done privately in the browser than on an upload site.
 - [ ] Number to words
 
 ## Security & Privacy
-- [ ] Password generator
+- [x] Password generator → `password-generator`
 - [ ] Passphrase generator (permissively licensed word list, vendored)
 - [ ] Password strength checker (entropy, common patterns)
 - [ ] Encrypt / decrypt text with a password (AES-GCM, WebCrypto)

@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Password Generator — tools</title>
+<meta name="description" content="Generate strong random passwords and PINs. Runs in your browser, nothing is sent or stored.">
+<link rel="icon" href="../assets/favicon.svg">
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/site.js" defer></script>
+<style>
+  #out { margin: 0 0 16px; padding: 0; max-height: 320px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 1.35rem; line-height: 1.5; }
+  #out.many { font-size: 1rem; }
+  #len { width: 90px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Password Generator</h1>
+  <p class="lead">Strong random passwords and PINs, made on your device. Nothing is sent or stored.</p>
+
+  <div class="stack">
+    <div class="panel">
+      <pre id="out" tabindex="0" role="region" aria-label="Generated passwords"></pre>
+      <div class="row">
+        <button type="button" id="copy" data-copy="#out">Copy</button>
+        <button type="button" id="again" class="secondary">Generate again</button>
+      </div>
+    </div>
+
+    <p id="msg" class="bad" role="alert" hidden></p>
+
+    <div class="grid" id="stats" aria-live="polite">
+      <div class="card stat"><div class="value" id="strength"></div><div class="label">strength</div></div>
+      <div class="card stat"><div class="value" id="bits"></div><div class="label">bits of entropy</div></div>
+      <div class="card stat"><div class="value" id="time"></div><div class="label">average time to guess, offline attack</div></div>
+    </div>
+
+    <div class="row">
+      <div class="grow">
+        <label for="range">Length</label>
+        <input type="range" id="range" min="4" max="64" value="20">
+      </div>
+      <div>
+        <label for="len">Characters (4–128)</label>
+        <input type="number" id="len" min="4" max="128" value="20" inputmode="numeric">
+      </div>
+    </div>
+
+    <div class="grid" role="group" aria-label="Characters to include">
+      <label class="check"><input type="checkbox" id="lower" checked> Lowercase a–z</label>
+      <label class="check"><input type="checkbox" id="upper" checked> Uppercase A–Z</label>
+      <label class="check"><input type="checkbox" id="digits" checked> Digits 0–9</label>
+      <label class="check"><input type="checkbox" id="symbols" checked> Symbols</label>
+      <label class="check"><input type="checkbox" id="clear"> Skip look-alikes</label>
+    </div>
+
+    <div class="grid">
+      <div>
+        <label for="set">Symbols to use</label>
+        <input type="text" id="set" class="mono" value="!@#$%&amp;*-_=+?" autocomplete="off" autocapitalize="off" spellcheck="false">
+      </div>
+      <div>
+        <label for="count">How many passwords (1–100)</label>
+        <input type="number" id="count" min="1" max="100" value="1" inputmode="numeric">
+      </div>
+    </div>
+  </div>
+
+  <h2>How it works</h2>
+  <div class="small muted">
+    <p>Characters are picked with your browser’s cryptographic random generator (<code>crypto.getRandomValues</code>), each with equal
+    probability. A password that misses one of the selected types is thrown away and drawn again, so every type appears at least once.</p>
+    <p>Entropy is log₂ of the number of different passwords your settings can produce. The time assumes an attacker who stole a
+    poorly protected (fast hash) password database and tries 100 billion guesses per second, finding the password halfway on average.
+    It is an estimate: well-protected databases take far longer. Under 50 bits is rated weak, under 70 fair, under 90 strong.</p>
+    <p>For a PIN, select digits only. Short PINs are rated weak because they are safe only where attempts are limited, as on a phone or bank card.
+    “Skip look-alikes” leaves out <code>I l 1 O 0 o |</code>. If a website rejects some symbols, delete them from “Symbols to use”
+    (only keyboard symbols count; letters, digits and spaces there are ignored).</p>
+    <p>Use a different password for every account and keep them in a password manager. Only your settings are remembered in this browser,
+    never the passwords: once you leave the page they are gone.</p>
+  </div>
+</main>
+<script>
+  const $ = id => document.getElementById(id);
+  const TYPES = ['lower', 'upper', 'digits', 'symbols'];
+  const CHECKS = [...TYPES, 'clear'], FIELDS = ['len', 'set', 'count'];
+  const KEY = 'password-generator';
+
+  // Uniform integer in [0, n): values past the last multiple of n are redrawn to avoid modulo bias.
+  function randomInt(n) {
+    const limit = 2 ** 32 - (2 ** 32 % n), buf = new Uint32Array(1);
+    do crypto.getRandomValues(buf); while (buf[0] >= limit);
+    return buf[0] % n;
+  }
+
+  function charSets() {
+    const all = {
+      lower: 'abcdefghijklmnopqrstuvwxyz',
+      upper: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ',
+      digits: '0123456789',
+      symbols: [...new Set($('set').value.match(/[!-\/:-@\[-`{-~]/g))].join(''),
+    };
+    return TYPES.filter(t => $(t).checked)
+      .map(t => $('clear').checked ? all[t].replace(/[Il1O0o|]/g, '') : all[t]);
+  }
+
+  function make(sets, length) {
+    const pool = sets.join('');
+    for (;;) {
+      const chars = Array.from({ length }, () => pool[randomInt(pool.length)]);
+      if (sets.every(s => chars.some(c => s.includes(c)))) return chars.join('');
+    }
+  }
+
+  // log2 of how many passwords contain every set at least once (inclusion–exclusion over the missing sets).
+  function entropy(sets, length) {
+    const n = sets.join('').length;
+    let share = 0;
+    for (let mask = 0; mask < 2 ** sets.length; mask++) {
+      let left = n, sign = 1;
+      sets.forEach((s, i) => { if (mask >> i & 1) { left -= s.length; sign = -sign; } });
+      share += sign * (left / n) ** length;
+    }
+    return length * Math.log2(n) + Math.log2(share);
+  }
+
+  function duration(bits) {
+    const s = 2 ** (bits - 1) / 1e11;
+    if (s < 1) return '< 1 second';
+    const units = [['second', 1], ['minute', 60], ['hour', 3600], ['day', 86400], ['year', 31557600]];
+    const [name, size] = units.findLast(u => s >= u[1]);
+    const v = Math.floor(s / size);
+    if (v >= 1e9) return '> 1 billion years';
+    return new Intl.NumberFormat('en', { notation: v >= 1e4 ? 'compact' : 'standard', maximumFractionDigits: 0 }).format(v)
+      + ' ' + name + (v === 1 ? '' : 's');
+  }
+
+  const whole = (id, min, max) => {
+    const el = $(id), v = Number(el.value);
+    return el.value !== '' && Number.isInteger(v) && v >= min && v <= max ? v : null;
+  };
+
+  function update() {
+    const sets = charSets(), length = whole('len', 4, 128), count = whole('count', 1, 100);
+    const error = !sets.length ? 'Select at least one type of character.'
+      : sets.includes('') ? 'Type at least one usable symbol, or untick Symbols.'
+      : length === null ? 'Length must be a whole number from 4 to 128.'
+      : count === null ? 'The number of passwords must be a whole number from 1 to 100.' : '';
+    $('msg').textContent = error;
+    $('msg').hidden = !error;
+    $('stats').hidden = !!error;
+    $('copy').disabled = $('again').disabled = !!error;
+    if (error) { $('out').textContent = '—'; return; }
+
+    $('out').textContent = Array.from({ length: count }, () => make(sets, length)).join('\n');
+    $('out').classList.toggle('many', count > 1);
+    const bits = entropy(sets, length);
+    const [label, tone] = bits < 50 ? ['Weak', 'bad'] : bits < 70 ? ['Fair', ''] : bits < 90 ? ['Strong', 'good'] : ['Very strong', 'good'];
+    $('strength').textContent = label;
+    $('strength').className = 'value ' + tone;
+    $('bits').textContent = Math.floor(bits + 1e-9);
+    $('time').textContent = duration(bits);
+    try {
+      localStorage.setItem(KEY, JSON.stringify(Object.fromEntries(
+        [...CHECKS.map(id => [id, $(id).checked]), ...FIELDS.map(id => [id, $(id).value])])));
+    } catch {} // storage blocked: settings are just not remembered
+  }
+
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY)) || {};
+    CHECKS.forEach(id => { if (typeof saved[id] === 'boolean') $(id).checked = saved[id]; });
+    FIELDS.forEach(id => { if (typeof saved[id] === 'string') $(id).value = saved[id]; });
+  } catch {}
+  $('range').value = $('len').value;
+
+  $('range').addEventListener('input', () => { $('len').value = $('range').value; update(); });
+  $('len').addEventListener('input', () => { $('range').value = $('len').value || 4; update(); });
+  [...CHECKS, 'set', 'count'].forEach(id => $(id).addEventListener('input', update));
+  $('again').addEventListener('click', update);
+  update();
+</script>
+</body>
+</html>
