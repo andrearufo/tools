@@ -117,7 +117,7 @@ and what is better done privately in the browser than on an upload site.
 - [ ] SVG optimizer / viewer
 
 ## Everyday
-- [ ] Random picker / decision wheel
+- [x] Random picker / decision wheel → `decision-wheel`
 - [ ] Dice roller & coin flip
 - [ ] Random team / group generator
 - [ ] Tally counter (multiple counters, saved locally)

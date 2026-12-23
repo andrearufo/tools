@@ -70,5 +70,13 @@
     "category": "Security & Privacy",
     "tags": ["password", "pin", "random", "secure", "strong", "entropy", "generator", "login", "symbols"],
     "added": "2026-12-22"
+  },
+  {
+    "slug": "decision-wheel",
+    "title": "Decision Wheel",
+    "description": "Type your options, spin the wheel and get a fair random pick. Remove picks as you go to draw names without repeats.",
+    "category": "Everyday",
+    "tags": ["random", "picker", "spinner", "wheel", "choose", "names", "draw", "raffle", "decide", "chance"],
+    "added": "2026-12-23"
   }
 ]
