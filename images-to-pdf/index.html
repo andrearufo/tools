@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Images to PDF — tools</title>
+<meta name="description" content="Combine photos, scans and screenshots into a single PDF, one image per page. Runs in your browser, nothing is uploaded.">
+<link rel="icon" href="../assets/favicon.svg">
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/site.js" defer></script>
+<style>
+  #pages { list-style: none; margin: 16px 0 0; padding: 0; display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+  #pages .card { padding: 10px; min-width: 0; }
+  .view { height: 180px; display: flex; align-items: center; justify-content: center; }
+  .page { position: relative; overflow: hidden; background: #fff; outline: 1px solid var(--line); }
+  .page img { position: absolute; max-width: none; }
+  .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 8px 0; }
+  .tools { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+  .tools button { padding: 9px 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Images to PDF</h1>
+  <p class="lead">Combine photos, scans and screenshots into a single PDF, one image per page. Nothing is uploaded.</p>
+
+  <div class="stack">
+    <label class="dropzone" id="drop">
+      <input type="file" id="files" class="sr-only" accept="image/*" multiple>
+      <strong>Choose images</strong> or drop them here<br>JPEG, PNG, WebP, GIF and any other format your browser can open
+    </label>
+
+    <div class="grid">
+      <div><label for="size">Page size</label>
+        <select id="size">
+          <option value="a4">A4</option>
+          <option value="letter">US Letter</option>
+          <option value="legal">US Legal</option>
+          <option value="a5">A5</option>
+          <option value="a3">A3</option>
+          <option value="fit">Same as image</option>
+        </select></div>
+      <div><label for="orient">Orientation</label>
+        <select id="orient">
+          <option value="auto">Automatic</option>
+          <option value="portrait">Portrait</option>
+          <option value="landscape">Landscape</option>
+        </select></div>
+      <div><label for="margin">Margins</label>
+        <select id="margin">
+          <option value="0">None</option>
+          <option value="10" selected>Small (10 mm)</option>
+          <option value="20">Large (20 mm)</option>
+        </select></div>
+      <div><label for="quality">Image quality</label>
+        <select id="quality">
+          <option value="3508,0.92">High (best for print)</option>
+          <option value="2000,0.82" selected>Medium</option>
+          <option value="1200,0.7">Small file (for email)</option>
+        </select></div>
+    </div>
+
+    <div class="row">
+      <div class="grow"><label for="name">File name</label><input id="name" value="images" maxlength="100" autocomplete="off" spellcheck="false"></div>
+      <button id="make" disabled>Create PDF</button>
+    </div>
+
+    <p id="status" class="small muted" role="status">Add one or more images to start.</p>
+
+    <div id="bar" class="row" hidden>
+      <button type="button" class="secondary small" id="sort">Sort by file name</button>
+      <button type="button" class="secondary small" id="clear">Remove all</button>
+    </div>
+    <ul id="pages" aria-label="Pages, in order"></ul>
+  </div>
+
+  <h2>How it works</h2>
+  <p class="small muted">Each image becomes one page, scaled to fit inside the margins and centred, never cropped or stretched.
+  Use the arrows to change the order and ↻ to rotate. The small previews show how every page will look.</p>
+  <p class="small muted">“Automatic” orientation turns the page to match each image. “Same as image” makes the page as large as the image
+  at 96 pixels per inch, plus the margins.</p>
+  <p class="small muted">Images are saved in the PDF as JPEG. The longest side is limited to 3508 pixels (High, an A4 page at 300 dpi),
+  2000 (Medium) or 1200 (Small file); smaller images are never enlarged. Transparent areas become white, animations keep one frame only,
+  and photo metadata such as location is not copied. HEIC photos work only in browsers that can open them, such as Safari.
+  The text in the images is not made searchable (no OCR).</p>
+  <p class="small muted">The PDF is built on your device: your images never leave the browser. With many large photos it can take a few seconds.</p>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const MM = 72 / 25.4;
+const SIZES = { a4: [210 * MM, 297 * MM], a5: [148 * MM, 210 * MM], a3: [297 * MM, 420 * MM], letter: [612, 792], legal: [612, 1008] };
+let items = []; // { name, url, img, rot }
+
+const say = (text, bad) => { $('status').textContent = text; $('status').className = 'small ' + (bad ? 'bad' : 'muted'); };
+const pageCount = n => `${n} ${n === 1 ? 'page' : 'pages'}`;
+const fileSize = b => b < 1e6 ? `${Math.max(1, Math.round(b / 1e3))} KB` : `${(b / 1e6).toFixed(1)} MB`;
+
+// Page and image box in PDF points; the image size is the one after rotation.
+function layout(iw, ih, { size, orient, margin }) {
+  const m = margin * MM;
+  let pw, ph;
+  if (size === 'fit') {
+    // 14400 pt is the largest page side PDF readers must support.
+    const k = Math.min(0.75, (14400 - 2 * m) / Math.max(iw, ih));
+    pw = iw * k + 2 * m; ph = ih * k + 2 * m;
+  } else {
+    [pw, ph] = SIZES[size];
+    if (orient === 'landscape' || (orient === 'auto' && iw > ih)) [pw, ph] = [ph, pw];
+  }
+  const s = Math.min((pw - 2 * m) / iw, (ph - 2 * m) / ih);
+  const w = iw * s, h = ih * s;
+  return { pw, ph, w, h, x: (pw - w) / 2, y: (ph - h) / 2 };
+}
+const options = () => ({ size: $('size').value, orient: $('orient').value, margin: +$('margin').value });
+const turned = it => it.rot % 180
+  ? [it.img.naturalHeight, it.img.naturalWidth] : [it.img.naturalWidth, it.img.naturalHeight];
+
+function render() {
+  const opt = options();
+  $('orient').disabled = opt.size === 'fit';
+  $('bar').hidden = !items.length;
+  $('make').disabled = !items.length;
+  $('pages').replaceChildren(...items.map((it, i) => {
+    const l = layout(...turned(it), opt), k = Math.min(125 / l.pw, 175 / l.ph);
+    const [w, h] = it.rot % 180 ? [l.h, l.w] : [l.w, l.h];
+    const li = document.createElement('li');
+    li.className = 'card';
+    const view = document.createElement('div'), page = document.createElement('div'), name = document.createElement('div'), bar = document.createElement('div');
+    view.className = 'view'; page.className = 'page'; name.className = 'name small'; bar.className = 'tools';
+    page.style.cssText = `width:${l.pw * k}px;height:${l.ph * k}px`;
+    it.img.alt = '';
+    it.img.style.cssText = `width:${w * k}px;height:${h * k}px;left:${(l.pw - w) / 2 * k}px;top:${(l.ph - h) / 2 * k}px;transform:rotate(${it.rot}deg)`;
+    page.append(it.img); view.append(page);
+    name.textContent = `${i + 1}. ${it.name}`; name.title = it.name;
+    for (const [act, icon, label, off] of [
+      ['prev', '←', 'Move earlier', i === 0], ['next', '→', 'Move later', i === items.length - 1],
+      ['rotate', '↻', 'Rotate right'], ['remove', '×', 'Remove']]) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'secondary small'; b.textContent = icon; b.disabled = !!off;
+      b.dataset.act = act; b.title = label; b.setAttribute('aria-label', `${label}: ${it.name}`);
+      b.onclick = () => runAction(act, it);
+      bar.append(b);
+    }
+    li.append(view, name, bar);
+    return li;
+  }));
+}
+
+function runAction(act, it) {
+  let i = items.indexOf(it);
+  if (act === 'rotate') { it.rot = (it.rot + 90) % 360; say(`Rotated ${it.name}.`); }
+  else {
+    items.splice(i, 1);
+    if (act === 'remove') { URL.revokeObjectURL(it.url); say(items.length ? `Removed. ${pageCount(items.length)} left.` : 'Add one or more images to start.'); }
+    else { i += act === 'prev' ? -1 : 1; items.splice(i, 0, it); say(`${it.name} is now page ${i + 1}.`); }
+  }
+  render();
+  // Keep the keyboard user where they were.
+  const li = $('pages').children[Math.min(i, items.length - 1)];
+  (li ? li.querySelector(`[data-act=${act}]:enabled`) || li.querySelector('button:enabled') : $('files')).focus();
+}
+
+async function add(files) {
+  const failed = [];
+  let n = 0;
+  if (files.length) say('Opening images…');
+  for (const f of files) {
+    const url = URL.createObjectURL(f), img = new Image();
+    try {
+      await new Promise((ok, no) => { img.onload = ok; img.onerror = no; img.src = url; });
+      if (!img.naturalWidth || !img.naturalHeight) throw 0;
+      items.push({ name: f.name, url, img, rot: 0 });
+      n++;
+    } catch { URL.revokeObjectURL(url); failed.push(f.name); }
+  }
+  render();
+  if (failed.length) say(`${n ? `Added ${n}. ` : ''}This browser cannot open: ${failed.slice(0, 5).join(', ')}${failed.length > 5 ? ` and ${failed.length - 5} more` : ''}.`, true);
+  else if (n) say(`${pageCount(items.length)} ready.`);
+}
+
+async function toJpeg(it, maxSide, q) {
+  const [iw, ih] = turned(it);
+  // 16 MP is the canvas limit on iPhones.
+  const s = Math.min(1, maxSide / Math.max(iw, ih), Math.sqrt(16e6 / (iw * ih)));
+  const c = document.createElement('canvas');
+  const w = c.width = Math.max(1, Math.round(iw * s)), h = c.height = Math.max(1, Math.round(ih * s));
+  const g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, w, h);
+  g.imageSmoothingQuality = 'high';
+  g.translate(w / 2, h / 2); g.rotate(it.rot * Math.PI / 180);
+  const [dw, dh] = it.rot % 180 ? [h, w] : [w, h];
+  g.drawImage(it.img, -dw / 2, -dh / 2, dw, dh);
+  const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', q));
+  c.width = c.height = 0;
+  if (!blob) throw new Error(`could not convert ${it.name}`);
+  return { blob, w, h };
+}
+
+// Minimal PDF 1.4 writer: objects 1 catalog, 2 page tree, then page + content + image for each item.
+async function buildPdf(list, opt, maxSide, q, progress) {
+  const parts = [], offsets = [];
+  let pos = 0;
+  const put = p => { parts.push(p); pos += p.size ?? p.length; }; // strings here are ASCII only
+  const obj = (id, ...body) => { offsets[id] = pos; put(`${id} 0 obj\n`); body.forEach(put); put('\nendobj\n'); };
+  const n = v => +v.toFixed(3);
+  put('%PDF-1.4\n');
+  obj(1, '<< /Type /Catalog /Pages 2 0 R >>');
+  obj(2, `<< /Type /Pages /Count ${list.length} /Kids [${list.map((_, i) => `${3 + i * 3} 0 R`).join(' ')}] >>`);
+  for (let i = 0; i < list.length; i++) {
+    progress(i + 1);
+    const id = 3 + i * 3, l = layout(...turned(list[i]), opt), j = await toJpeg(list[i], maxSide, q);
+    const draw = `q ${n(l.w)} 0 0 ${n(l.h)} ${n(l.x)} ${n(l.y)} cm /Im Do Q`;
+    obj(id, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${n(l.pw)} ${n(l.ph)}] /Resources << /XObject << /Im ${id + 2} 0 R >> >> /Contents ${id + 1} 0 R >>`);
+    obj(id + 1, `<< /Length ${draw.length} >>\nstream\n${draw}\nendstream`);
+    obj(id + 2, `<< /Type /XObject /Subtype /Image /Width ${j.w} /Height ${j.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${j.blob.size} >>\nstream\n`, j.blob, '\nendstream');
+  }
+  const start = pos, total = offsets.length;
+  put(`xref\n0 ${total}\n0000000000 65535 f \n`);
+  for (let i = 1; i < total; i++) put(`${String(offsets[i]).padStart(10, '0')} 00000 n \n`);
+  put(`trailer\n<< /Size ${total} /Root 1 0 R >>\nstartxref\n${start}\n%%EOF\n`);
+  return new Blob(parts, { type: 'application/pdf' });
+}
+
+$('make').onclick = async () => {
+  const list = items.map(it => ({ ...it })), [side, q] = $('quality').value.split(',').map(Number);
+  $('make').disabled = true;
+  try {
+    const pdf = await buildPdf(list, options(), side, q, i => say(`Creating page ${i} of ${list.length}…`));
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(pdf);
+    a.download = ($('name').value.replace(/[\\/:*?"<>|\x00-\x1f]/g, ' ').trim().replace(/\.pdf$/i, '') || 'images') + '.pdf';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    say(`Saved ${a.download}: ${pageCount(list.length)}, ${fileSize(pdf.size)}.`);
+  } catch (e) {
+    say(`The PDF could not be created: ${e.message}. Try fewer images or a lower quality.`, true);
+  }
+  $('make').disabled = !items.length;
+};
+
+$('files').onchange = e => { const f = [...e.target.files]; e.target.value = ''; add(f); };
+for (const id of ['size', 'orient', 'margin']) $(id).onchange = render;
+$('sort').onclick = () => { items.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })); render(); say('Sorted by file name.'); };
+$('clear').onclick = () => { items.forEach(it => URL.revokeObjectURL(it.url)); items = []; render(); say('Add one or more images to start.'); $('files').focus(); };
+
+// Drops anywhere on the page count, so a near miss does not navigate away.
+addEventListener('dragover', e => { e.preventDefault(); $('drop').classList.add('over'); });
+addEventListener('dragleave', e => { if (!e.relatedTarget) $('drop').classList.remove('over'); });
+addEventListener('drop', e => { e.preventDefault(); $('drop').classList.remove('over'); add([...e.dataTransfer.files]); });
+</script>
+</body>
+</html>

@@ -22,7 +22,7 @@ and what is better done privately in the browser than on an upload site.
 
 ## Documents
 - [x] CSV viewer with search, sort and export → `csv-viewer`
-- [ ] Images to PDF (JPEG/PNG → single PDF, page size & margins)
+- [x] Images to PDF (JPEG/PNG → single PDF, page size & margins) → `images-to-pdf`
 - [ ] Invoice generator (print / save as PDF, saved locally)
 - [ ] Markdown editor with live preview and HTML export
 - [ ] Printable checklist / to-do sheet generator

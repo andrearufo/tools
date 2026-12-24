@@ -78,5 +78,13 @@
     "category": "Everyday",
     "tags": ["random", "picker", "spinner", "wheel", "choose", "names", "draw", "raffle", "decide", "chance"],
     "added": "2026-12-23"
+  },
+  {
+    "slug": "images-to-pdf",
+    "title": "Images to PDF",
+    "description": "Combine photos, scans and screenshots into one PDF: reorder, rotate, pick page size and margins. Nothing is uploaded.",
+    "category": "Documents",
+    "tags": ["pdf", "jpg to pdf", "png", "photo", "scan", "merge", "combine", "a4", "letter", "convert"],
+    "added": "2026-12-24"
   }
 ]
