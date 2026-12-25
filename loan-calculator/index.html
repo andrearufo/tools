@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Loan &amp; Mortgage Calculator — tools</title>
+<meta name="description" content="Monthly payment, total interest and full amortization table for a fixed-rate loan or mortgage. Runs in your browser, nothing is uploaded.">
+<link rel="icon" href="../assets/favicon.svg">
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/site.js" defer></script>
+<style>
+  #results, #saving { margin-top: 16px; }
+  .stat .value { font-size: 1.35rem; overflow-wrap: anywhere; }
+  .scroll { overflow-x: auto; margin-top: 16px; }
+  #table th:not(:first-child), #table td:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
+  #table th, #table td { white-space: nowrap; }
+  #table tbody th { color: var(--fg); font-size: inherit; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Loan &amp; Mortgage Calculator</h1>
+  <p class="lead">What a fixed-rate loan costs each month and in total, and how much you save by paying a little extra.</p>
+
+  <form id="form" class="grid">
+    <div><label for="amount">Loan amount</label>
+      <input id="amount" type="number" min="1" max="1000000000" step="any" inputmode="decimal" value="200000"></div>
+    <div><label for="currency">Currency</label>
+      <select id="currency">
+        <option>EUR</option><option>USD</option><option>GBP</option><option>AUD</option><option>BRL</option>
+        <option>CAD</option><option>CHF</option><option>CNY</option><option>DKK</option><option>INR</option>
+        <option>JPY</option><option>MXN</option><option>NOK</option><option>NZD</option><option>PLN</option>
+        <option>SEK</option><option>ZAR</option>
+      </select></div>
+    <div><label for="rate">Yearly interest rate (%)</label>
+      <input id="rate" type="number" min="0" max="100" step="any" inputmode="decimal" value="3.5"></div>
+    <div><label for="years">Term: years</label>
+      <input id="years" type="number" min="0" max="50" step="1" inputmode="numeric" value="25"></div>
+    <div><label for="months">Term: extra months</label>
+      <input id="months" type="number" min="0" max="11" step="1" inputmode="numeric" value="0"></div>
+    <div><label for="start">First payment (YYYY-MM)</label>
+      <input id="start" type="month" placeholder="YYYY-MM"></div>
+    <div><label for="extra">Extra paid every month</label>
+      <input id="extra" type="number" min="0" max="1000000000" step="any" inputmode="decimal" value="0"></div>
+  </form>
+
+  <p id="error" class="bad" role="alert" style="margin-top:16px" hidden></p>
+
+  <div id="out">
+    <div id="results" class="panel grid" aria-live="polite">
+      <div class="stat"><div class="value" id="r-pay"></div><div class="label">Monthly payment</div></div>
+      <div class="stat"><div class="value" id="r-int"></div><div class="label">Total interest</div></div>
+      <div class="stat"><div class="value" id="r-total"></div><div class="label">Total paid</div></div>
+      <div class="stat"><div class="value" id="r-end"></div><div class="label" id="r-count"></div></div>
+    </div>
+    <p id="saving" aria-live="polite"></p>
+
+    <h2>Payment schedule</h2>
+    <div class="row">
+      <div class="grow"><label for="view">Show</label>
+        <select id="view"><option value="year">Year by year</option><option value="month">Month by month</option></select></div>
+      <button type="button" class="secondary" id="csv">Download CSV</button>
+    </div>
+    <div class="scroll" tabindex="0" role="region" aria-label="Payment schedule">
+      <table id="table">
+        <thead><tr><th scope="col" id="period">Year</th><th scope="col">Paid</th><th scope="col">Interest</th><th scope="col">Principal</th><th scope="col">Balance left</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+
+  <h2>How it works</h2>
+  <ul class="small muted">
+    <li><strong>Monthly payment</strong> = P × r ÷ (1 − (1 + r)<sup>−n</sup>), where P is the amount borrowed, r the yearly
+      rate ÷ 12 and n the number of monthly payments. With a 0% rate it is simply P ÷ n. This is the standard formula for
+      a loan with equal payments at the end of each month.</li>
+    <li><strong>Each month</strong>, interest is the balance left × r. The rest of the payment reduces the balance, so
+      early payments are mostly interest and later ones mostly principal.</li>
+    <li><strong>Extra payments</strong> go entirely to the principal: the monthly payment stays the same and the loan ends
+      sooner. Check your contract, as some lenders charge a fee for paying early.</li>
+    <li><strong>Rounding</strong>: payment and interest are rounded to the currency’s smallest unit every month, and the last
+      payment settles the difference.</li>
+    <li><strong>Not included</strong>: fees, taxes, insurance and rate changes. Enter the nominal interest rate, not the APR,
+      which already contains fees. Some lenders count days or compound differently (Canadian fixed mortgages, for
+      example, compound twice a year), so their figures can differ slightly.</li>
+  </ul>
+  <p class="small muted">For information only: this is not financial advice or a loan offer. Ask your lender for the binding
+    figures. Everything is calculated in your browser, and only your chosen currency is remembered on this device.</p>
+</main>
+<script>
+  const $ = id => document.getElementById(id);
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const KEY = 'loan-calculator:currency';
+
+  // Money is in whole minor units (cents) throughout. r = monthly rate, n = number of payments.
+  function monthlyPayment(P, r, n) {
+    const exact = r ? P * r / -Math.expm1(-n * Math.log1p(r)) : P / n;
+    let pay = Math.max(1, Math.round(exact));
+    // Rounding errors compound: with steep rates and long terms a cent can leave a huge last payment, so add it back.
+    while (schedule(P, r, n, pay, 0).at(-1).paid > 2 * pay) pay++;
+    return pay;
+  }
+  function schedule(P, r, n, pay, extra) {
+    const rows = [];
+    for (let k = 1, bal = P; bal > 0; k++) {
+      const interest = Math.round(bal * r);
+      const paid = k === n ? bal + interest : Math.min(bal + interest, pay + extra);
+      bal -= paid - interest;
+      rows.push({ paid, interest, principal: paid - interest, bal });
+    }
+    return rows;
+  }
+  const sum = (rows, key) => rows.reduce((t, x) => t + x[key], 0);
+
+  let shown = [], digits = 2;
+
+  function read() {
+    const num = (id, name, whole) => {
+      const el = $(id), s = el.value.trim(), x = Number(s);
+      let msg = '';
+      if (el.validity.badInput || s === '') msg = `Enter a number for ${name}.`;
+      else if (x < +el.min || x > +el.max) msg = `Enter ${name} between ${(+el.min).toLocaleString('en')} and ${(+el.max).toLocaleString('en')}.`;
+      else if (whole && !Number.isInteger(x)) msg = `Enter a whole number for ${name}.`;
+      if (msg) throw [id, msg];
+      return x;
+    };
+    const v = {
+      amount: num('amount', 'the loan amount'), rate: num('rate', 'the interest rate'),
+      years: num('years', 'the years', true), months: $('months').value === '' && !$('months').validity.badInput ? 0 : num('months', 'the extra months', true),
+      extra: $('extra').value === '' && !$('extra').validity.badInput ? 0 : num('extra', 'the extra payment'),
+    };
+    v.n = v.years * 12 + v.months;
+    if (!v.n) throw ['years', 'The term must be at least one month.'];
+    const m = /^(\d{4})-(0[1-9]|1[0-2])$/.exec($('start').value.trim());
+    if (!m) throw ['start', 'Enter the first payment as year and month, for example 2027-01.'];
+    v.start = m[1] * 12 + (m[2] - 1);
+    return v;
+  }
+
+  function update() {
+    document.querySelectorAll('#form [aria-invalid]').forEach(el => el.removeAttribute('aria-invalid'));
+    let v;
+    try { v = read(); } catch (e) {
+      if (!Array.isArray(e)) throw e;
+      $(e[0]).setAttribute('aria-invalid', 'true');
+      $('error').textContent = e[1];
+      $('error').hidden = false;
+      $('out').hidden = true;
+      return;
+    }
+    $('error').hidden = true;
+    $('out').hidden = false;
+
+    const nf = new Intl.NumberFormat('en', { style: 'currency', currency: $('currency').value, currencyDisplay: 'narrowSymbol' });
+    digits = nf.resolvedOptions().maximumFractionDigits;
+    const unit = 10 ** digits, money = c => nf.format(c / unit);
+    const P = Math.round(v.amount * unit), r = v.rate / 1200, extra = Math.round(v.extra * unit);
+    const pay = monthlyPayment(P, r, v.n);
+    const rows = schedule(P, r, v.n, pay, extra);
+    const base = extra ? schedule(P, r, v.n, pay, 0) : rows;
+    const date = k => { const t = v.start + k; return `${MONTHS[t % 12]} ${Math.floor(t / 12)}`; };
+    const count = k => {
+      const y = Math.floor(k / 12), m = k % 12;
+      return [y && `${y} year${y > 1 ? 's' : ''}`, m && `${m} month${m > 1 ? 's' : ''}`].filter(Boolean).join(' and ');
+    };
+
+    const interest = sum(rows, 'interest');
+    $('r-pay').textContent = money(Math.min(pay + extra, rows[0].paid));
+    $('r-int').textContent = money(interest);
+    $('r-total').textContent = money(P + interest);
+    $('r-end').textContent = date(rows.length - 1);
+    $('r-count').textContent = `Last of ${rows.length} payment${rows.length > 1 ? 's' : ''}`;
+    const less = base.length - rows.length;
+    $('saving').textContent = extra
+      ? `The regular payment is ${money(pay)}. Paying ${money(extra)} extra saves ${money(sum(base, 'interest') - interest)} in interest`
+        + (less ? ` and ends the loan ${count(less)} earlier.` : '.')
+      : `Interest adds ${(interest / P * 100).toLocaleString('en', { maximumFractionDigits: 1 })}% to the amount you borrow.`;
+
+    const yearly = $('view').value === 'year';
+    $('period').textContent = yearly ? 'Year' : 'Month';
+    shown = rows.map((x, k) => ({ ...x, label: date(k) }));
+    if (yearly) {
+      const years = new Map();
+      rows.forEach((x, k) => {
+        const y = String(Math.floor((v.start + k) / 12)), t = years.get(y) ?? { label: y, paid: 0, interest: 0, principal: 0 };
+        for (const c of ['paid', 'interest', 'principal']) t[c] += x[c];
+        t.bal = x.bal;
+        years.set(y, t);
+      });
+      shown = [...years.values()];
+    }
+    $('table').tBodies[0].innerHTML = shown.map(x =>
+      `<tr><th scope="row">${x.label}</th><td>${money(x.paid)}</td><td>${money(x.interest)}</td><td>${money(x.principal)}</td><td>${money(x.bal)}</td></tr>`).join('');
+  }
+
+  $('csv').addEventListener('click', () => {
+    const plain = c => (c / 10 ** digits).toFixed(digits);
+    const text = [[$('period').textContent, 'Paid', 'Interest', 'Principal', 'Balance left'],
+      ...shown.map(x => [x.label, plain(x.paid), plain(x.interest), plain(x.principal), plain(x.bal)])].map(l => l.join(',')).join('\r\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' }));
+    a.download = 'loan-schedule.csv';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  });
+
+  const next = new Date();
+  next.setDate(1);
+  next.setMonth(next.getMonth() + 1);
+  $('start').value = `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}`;
+  try {
+    const saved = localStorage.getItem(KEY);
+    if ([...$('currency').options].some(o => o.value === saved)) $('currency').value = saved;
+  } catch {}
+  $('currency').addEventListener('change', () => { try { localStorage.setItem(KEY, $('currency').value); } catch {} });
+  $('form').addEventListener('submit', e => e.preventDefault());
+  $('form').addEventListener('input', update);
+  $('view').addEventListener('change', update);
+  update();
+</script>
+</body>
+</html>

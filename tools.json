@@ -86,5 +86,13 @@
     "category": "Documents",
     "tags": ["pdf", "jpg to pdf", "png", "photo", "scan", "merge", "combine", "a4", "letter", "convert"],
     "added": "2026-12-24"
+  },
+  {
+    "slug": "loan-calculator",
+    "title": "Loan & Mortgage Calculator",
+    "description": "Monthly payment, total interest and full payment schedule for a fixed-rate loan or mortgage, and what paying extra saves.",
+    "category": "Calculators",
+    "tags": ["loan", "mortgage", "amortization", "interest", "monthly payment", "extra payment", "home", "car", "finance"],
+    "added": "2026-12-25"
   }
 ]
