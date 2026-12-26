@@ -102,7 +102,7 @@ and what is better done privately in the browser than on an upload site.
 - [ ] Passphrase generator (permissively licensed word list, vendored)
 - [ ] Password strength checker (entropy, common patterns)
 - [ ] Encrypt / decrypt text with a password (AES-GCM, WebCrypto)
-- [ ] QR code generator (text, URL, Wi-Fi)
+- [x] QR code generator (text, URL, Wi-Fi) → `qr-code-generator`
 - [ ] QR code reader from image / camera
 - [ ] 2FA TOTP code generator from a secret (for testing / backup)
 
