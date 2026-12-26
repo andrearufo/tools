@@ -12,7 +12,7 @@ Live site: https://andrearufo.github.io/tools/ · repo: `andrearufo/tools`, bran
   A new category is allowed only if none fits; add it to `ORDER` in `index.html` too.
 - `<slug>/index.html` — one tool, one self-contained page. `<slug>/preview.png` — its card image.
 - `assets/style.css` — the shared style. `assets/site.js` — injects the "← All tools" header and the imprint
-  (gerenza) footer on every page, and handles `<button data-copy="#id">` copy buttons.
+  (gerenza) footer and the Cloudflare Web Analytics beacon on every page, and handles `<button data-copy="#id">` copy buttons.
 - `_template/index.html` — start every tool from this. (Folders starting with `_` are not published.)
 - `IDEAS.md` — the backlog. `scripts/preview.sh <slug>` — makes the preview screenshot.
 
@@ -26,7 +26,8 @@ Live site: https://andrearufo.github.io/tools/ · repo: `andrearufo/tools`, bran
   short and inline. No new colours, fonts, shadows or icon sets. Must work in light and dark mode and at 375px width.
 - Structure: `h1` title, `p.lead`, the tool, then `h2` "How it works" with formulas, limits, sources.
 - Plain JavaScript, no build step, no frameworks. **No network requests at all**: no CDNs, web fonts, APIs or
-  analytics. The tool must work offline once loaded. If a library is truly unavoidable, vendor it in
+  analytics in the tools (the only exception is the Cloudflare Web Analytics beacon, already injected by `site.js`
+  on every page: never add it again). The tool must work offline once loaded. If a library is truly unavoidable, vendor it in
   `assets/vendor/` with its license file, and only under a permissive license (MIT, BSD, Apache, ISC, CC0).
   Tools that need live data (exchange rates, weather…) are out of scope.
 - Files and text stay in the browser. `localStorage` is fine for the user's own data and preferences; no cookies.
