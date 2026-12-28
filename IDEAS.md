@@ -82,7 +82,7 @@ and what is better done privately in the browser than on an upload site.
 ## Time & Dates
 - [x] Date difference & age calculator → `age-calculator`
 - [ ] Add/subtract days, business days calculator
-- [ ] Time zone converter / meeting planner (Intl API)
+- [x] Time zone converter / meeting planner (Intl API) → `time-zone-planner`
 - [ ] Countdown timer to a date (shareable link via URL hash)
 - [ ] Pomodoro timer
 - [ ] Stopwatch with laps

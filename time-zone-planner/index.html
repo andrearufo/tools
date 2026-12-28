@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Time Zone Converter & Meeting Planner — tools</title>
+<meta name="description" content="Convert a time between cities and find the hours that suit everyone. Daylight saving included, runs in your browser.">
+<link rel="icon" href="../assets/favicon.svg">
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/site.js" defer></script>
+<style>
+  #places { list-style: none; margin: 0; padding: 0; }
+  #places li { padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .place { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+  .place > :first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .place .when { text-align: right; }
+  .place .when strong { font: 600 1.25rem/1.2 var(--mono); }
+  .bar { position: relative; height: 24px; border-radius: 4px; cursor: pointer; touch-action: pan-y; user-select: none; }
+  .bar i { position: absolute; top: -4px; bottom: -4px; width: 3px; margin-left: -1px; background: var(--fg); outline: 1px solid var(--bg); }
+  .key { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin: 0 4px 0 12px; vertical-align: -1px; }
+  .key:first-child { margin-left: 0; }
+  body { --work: var(--good); --awake: color-mix(in srgb, var(--good) 30%, var(--bg)); --night: var(--line); }
+  #slots { margin: 0 0 12px; gap: 8px; }
+  pre { white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Time Zone Converter & Meeting Planner</h1>
+  <p class="lead">See what time it is for everyone, and find the hours that suit people in different cities.</p>
+
+  <div class="stack">
+    <div class="grid">
+      <div><label for="date">Date</label><input type="date" id="date" min="1970-01-02" max="2099-12-30"></div>
+      <div><label for="time">Time</label><input type="time" id="time"></div>
+      <div><label for="base">In the time zone of</label><select id="base"></select></div>
+    </div>
+    <p id="note" class="small bad" role="status" hidden></p>
+    <form id="add" class="row">
+      <div class="grow">
+        <label for="city">Add a city or time zone</label>
+        <input id="city" list="cities" autocomplete="off" placeholder="e.g. Sydney">
+        <datalist id="cities"></datalist>
+      </div>
+      <button>Add</button>
+      <button type="button" class="secondary" id="now">Use current time</button>
+    </form>
+    <p id="addMsg" class="small bad" role="status" hidden></p>
+  </div>
+
+  <ul id="places" aria-label="Local times"></ul>
+  <p class="small muted" style="margin-top:12px"><span class="key" style="background:var(--work)"></span>Working hours<span class="key" style="background:var(--awake)"></span>Awake, off work<span class="key" style="background:var(--night)"></span>Night (22:00–07:00). Click or drag on a bar to change the time.</p>
+
+  <h2>Best meeting times</h2>
+  <div class="grid">
+    <div><label for="length">Meeting length</label>
+      <select id="length"><option value="30">30 minutes</option><option value="60" selected>1 hour</option><option value="90">1½ hours</option><option value="120">2 hours</option><option value="180">3 hours</option></select></div>
+    <div><label for="from">Working day starts</label><input type="time" id="from" value="09:00"></div>
+    <div><label for="to">Working day ends</label><input type="time" id="to" value="18:00"></div>
+  </div>
+  <div class="row" style="margin:16px 0; gap:12px 24px">
+    <label class="check"><input type="checkbox" id="weekend" checked> Saturday and Sunday are days off</label>
+    <label class="check"><input type="checkbox" id="h12"> 12-hour clock</label>
+  </div>
+  <div class="panel">
+    <p id="best" aria-live="polite"></p>
+    <div id="slots" class="row"></div>
+    <span class="small muted">Pick one to see it above.</span>
+  </div>
+
+  <h2>Share it</h2>
+  <pre id="summary"></pre>
+  <button type="button" class="secondary" data-copy="#summary">Copy times</button>
+
+  <h2>How it works</h2>
+  <p class="small muted">Offsets and daylight saving changes come from the time zone database built into your browser, applied to the date you choose, so a meeting in July and one in December can convert differently. Governments sometimes change the rules at short notice: keep your browser and system up to date, and double-check dates far ahead.</p>
+  <p class="small muted">Each bar covers the chosen day in the reference time zone, coloured by the local hour in that city. The same working hours apply, in local time, to every city. If no start time fits everyone's working hours, the planner suggests the ones with the least time off work, counting night hours four times as much as waking hours. Public holidays are not considered.</p>
+  <p class="small muted">When clocks go back, an hour happens twice: the first one is used. When clocks go forward, an hour is skipped: a time inside it is moved forward by the length of the gap. If your city is missing, pick a large city in the same time zone. Your cities are remembered in this browser only.</p>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const MIN = 60000, DAY = 1440 * MIN, CELL = 15 * MIN, KEY = 'time-zone-planner', MAX = 12;
+
+/* ---------- time zone maths ---------- */
+const formats = {};
+// Local wall clock of instant t in a zone, encoded as if it were UTC milliseconds.
+function wall(t, zone) {
+  formats[zone] ??= new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23',
+    year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' });
+  const p = {};
+  for (const { type, value } of formats[zone].formatToParts(t)) p[type] = +value;
+  return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
+}
+// Inverse of wall(): first matching instant; inside a skipped hour, moves forward.
+function instant(w, zone) {
+  const before = w - (wall(w - DAY, zone) - (w - DAY));
+  const after = w - (wall(w + DAY, zone) - (w + DAY));
+  return [before, after].sort((a, b) => a - b).find(t => wall(t, zone) === w) ?? before;
+}
+const minutesOf = value => { const [h, m] = value.split(':'); return h * 60 + +m; };
+const mod = (a, b) => ((a % b) + b) % b;
+// 0 = working hours, 1 = awake but off work, 4 = night. These are also the planner's weights.
+function kind(w, from, to, weekend) {
+  const m = mod(w, DAY) / MIN, d = new Date(w).getUTCDay();
+  const inHours = from < to ? m >= from && m < to : m >= from || m < to;
+  if (inHours && !(weekend && (d === 0 || d === 6))) return 0;
+  return m >= 420 && m < 1320 ? 1 : 4;
+}
+
+/* ---------- cities ---------- */
+const ALIASES = {
+  'Europe/Rome': 'Milan,Naples,Turin,Florence', 'Europe/London': 'Manchester,Edinburgh', 'Europe/Madrid': 'Barcelona,Valencia',
+  'Europe/Berlin': 'Munich,Frankfurt,Hamburg,Cologne', 'Europe/Paris': 'Lyon,Marseille', 'Europe/Zurich': 'Geneva', 'Europe/Kiev': 'Kyiv',
+  'America/New_York': 'Boston,Washington DC,Miami,Atlanta,Philadelphia', 'America/Chicago': 'Dallas,Houston,Austin',
+  'America/Los_Angeles': 'San Francisco,Seattle,San Diego,Las Vegas', 'America/Toronto': 'Montreal,Ottawa', 'America/Edmonton': 'Calgary',
+  'America/Sao_Paulo': 'Rio de Janeiro,Brasilia', 'Asia/Calcutta': 'Mumbai,New Delhi,Bengaluru,Chennai,Hyderabad,Kolkata',
+  'Asia/Shanghai': 'Beijing,Shenzhen,Guangzhou', 'Asia/Tokyo': 'Osaka,Kyoto', 'Asia/Dubai': 'Abu Dhabi', 'Asia/Riyadh': 'Jeddah',
+  'Asia/Saigon': 'Hanoi,Ho Chi Minh City', 'Asia/Katmandu': 'Kathmandu', 'Asia/Rangoon': 'Yangon', 'Asia/Karachi': 'Lahore,Islamabad',
+  'Africa/Johannesburg': 'Cape Town,Durban', 'Africa/Casablanca': 'Marrakesh', 'Africa/Lagos': 'Abuja', 'Australia/Sydney': 'Canberra',
+  'Pacific/Auckland': 'Wellington', 'Europe/Istanbul': 'Ankara', 'UTC': 'UTC,GMT'
+};
+const cityName = zone => zone.split('/').pop().replace(/_/g, ' ');
+const valid = zone => { try { wall(0, zone); return true; } catch { return false; } };
+const cities = [];
+for (const zone of Intl.supportedValuesOf?.('timeZone') ?? []) if (zone !== 'UTC') cities.push({ name: cityName(zone), zone });
+for (const [zone, names] of Object.entries(ALIASES)) if (valid(zone))
+  for (const name of names.split(',')) if (!cities.some(c => c.name === name)) cities.push({ name, zone });
+cities.sort((a, b) => a.name.localeCompare(b.name));
+const full = c => c.name === c.zone ? c.name : `${c.name} (${c.zone})`;
+$('cities').append(...cities.map(c => new Option('', full(c))));
+
+const plain = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/_/g, ' ').trim();
+function findCity(text) {
+  const q = plain(text);
+  if (!q) return;
+  return cities.find(c => plain(full(c)) === q || plain(c.name) === q || plain(c.zone) === q)
+    ?? cities.find(c => plain(c.name).startsWith(q)) ?? cities.find(c => plain(full(c)).includes(q));
+}
+
+/* ---------- state ---------- */
+const home = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+let places = [{ name: cityName(home), zone: home }];
+for (const zone of ['Europe/London', 'America/New_York', 'Asia/Tokyo']) if (zone !== home) places.push({ name: cityName(zone), zone });
+let base = 0;
+let t = Math.ceil(Date.now() / (60 * MIN)) * 60 * MIN;
+$('h12').checked = !!Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions().hour12;
+try {
+  const s = JSON.parse(localStorage.getItem(KEY));
+  const kept = s.places.filter(p => typeof p.name === 'string' && typeof p.zone === 'string' && valid(p.zone)).slice(0, MAX);
+  if (kept.length) { places = kept; base = kept[s.base] ? s.base : 0; }
+  for (const id of ['length', 'from', 'to']) if (s[id]) $(id).value = s[id];
+  if (!$('length').value) $('length').value = '60';
+  for (const id of ['weekend', 'h12']) if (typeof s[id] === 'boolean') $(id).checked = s[id];
+} catch { /* first visit or unreadable storage: keep defaults */ }
+function save() {
+  try {
+    localStorage.setItem(KEY, JSON.stringify({ places, base, length: $('length').value, from: $('from').value,
+      to: $('to').value, weekend: $('weekend').checked, h12: $('h12').checked }));
+  } catch { /* storage blocked: the tool still works */ }
+}
+
+/* ---------- output ---------- */
+const clock = w => new Date(w).toLocaleTimeString('en-US', { timeZone: 'UTC', hour: $('h12').checked ? 'numeric' : '2-digit',
+  minute: '2-digit', hourCycle: $('h12').checked ? 'h12' : 'h23' });
+const day = w => new Date(w).toLocaleDateString('en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+function offset(w) {
+  const m = Math.round((w - t) / MIN), a = Math.abs(m);
+  return 'UTC' + (m ? (m < 0 ? '−' : '+') + Math.floor(a / 60) + (a % 60 ? ':' + String(a % 60).padStart(2, '0') : '') : '');
+}
+const el = (tag, cls, text) => { const e = document.createElement(tag); e.className = cls; e.textContent = text ?? ''; return e; };
+const message = (id, text) => { $(id).textContent = text; $(id).hidden = !text; };
+const COLORS = { 0: 'var(--work)', 1: 'var(--awake)', 4: 'var(--night)' };
+const STATUS = { 0: 'working hours', 1: 'off work', 4: 'night' };
+let range = [0, 1];
+
+function render(keepInputs) {
+  const zone = places[base].zone, now = wall(t, zone);
+  if (!keepInputs) {
+    const iso = new Date(now).toISOString();
+    $('date').value = iso.slice(0, 10);
+    $('time').value = iso.slice(11, 16);
+  }
+  $('base').replaceChildren(...places.map((p, i) => new Option(p.name, i, false, i === base)));
+
+  const from = minutesOf($('from').value || '09:00'), to = minutesOf($('to').value || '18:00');
+  const rate = w => kind(w, from, to, $('weekend').checked);
+  const midnight = Math.floor(now / DAY) * DAY;
+  const start = instant(midnight, zone), end = instant(midnight + DAY, zone);
+  range = [start, end];
+  const count = Math.round((end - start) / CELL), length = $('length').value * MIN / CELL;
+  const cells = places.map(p => Array.from({ length: count + length }, (_, i) => rate(wall(start + i * CELL, p.zone))));
+
+  $('places').replaceChildren(...places.map((p, i) => {
+    const w = wall(t, p.zone), shift = Math.floor(w / DAY) - Math.floor(now / DAY), k = rate(w);
+    const li = el('li', ''), head = el('div', 'place'), who = el('div', ''), when = el('div', 'when');
+    who.append(el('strong', '', p.name), el('div', 'small muted', `${offset(w)} · ${STATUS[k]}`));
+    when.append(el('strong', '', clock(w)), el('div', 'small muted', day(w).replace(/ \d+$/, '') + (shift ? ` (${shift > 0 ? '+' : '−'}${Math.abs(shift)} day)` : '')));
+    const remove = el('button', 'secondary small', '×');
+    remove.type = 'button';
+    remove.disabled = places.length === 1;
+    remove.setAttribute('aria-label', 'Remove ' + p.name);
+    remove.onclick = () => {
+      places.splice(i, 1);
+      if (i < base) base--; else if (i === base) base = 0;
+      render(); save(); $('city').focus();
+    };
+    head.append(who, when, remove);
+    const bar = el('div', 'bar'), stops = [];
+    bar.setAttribute('aria-hidden', 'true');
+    for (let a = 0, b; a < count; a = b) {
+      for (b = a + 1; b < count && cells[i][b] === cells[i][a];) b++;
+      stops.push(`${COLORS[cells[i][a]]} ${a / count * 100}% ${b / count * 100}%`);
+    }
+    bar.style.background = `linear-gradient(90deg, ${stops.join(', ')})`;
+    const mark = el('i', '');
+    mark.style.left = (t - start) / (end - start) * 100 + '%';
+    bar.append(mark);
+    li.append(head, bar);
+    return li;
+  }));
+
+  // Score every half-hour start, then group neighbours that share the best score.
+  const scores = [];
+  for (let i = 0; i < count; i += 2)
+    scores.push(cells.reduce((sum, c) => sum + c.slice(i, i + length).reduce((a, b) => a + b, 0), 0));
+  const best = Math.min(...scores), runs = [];
+  scores.forEach((s, i) => { if (s === best) scores[i - 1] === best ? runs.at(-1)[1] = i : runs.push([i, i]); });
+  const label = i => clock(wall(start + i * 2 * CELL, zone));
+  $('best').textContent = best === 0
+    ? `Within everyone's working hours on ${day(now)}, start at (${places[base].name} time):`
+    : `No start time on ${day(now)} fits everyone's working hours. Closest options (${places[base].name} time):`;
+  $('slots').replaceChildren(...runs.map(([a, b]) => {
+    const btn = el('button', 'secondary small', a === b ? label(a) : `${label(a)} to ${label(b)}`);
+    btn.type = 'button';
+    btn.onclick = () => { const n = runs.findIndex(r => r[0] === a); setInstant(start + a * 2 * CELL); $('slots').children[n]?.focus(); };
+    return btn;
+  }));
+
+  $('summary').textContent = places.map(p => { const w = wall(t, p.zone); return `${p.name}: ${day(w)}, ${clock(w)} (${offset(w)})`; }).join('\n');
+}
+function setInstant(value) { t = value; message('note', ''); render(); }
+
+/* ---------- events ---------- */
+function readInputs() {
+  if (!$('date').value || !$('time').value || !$('date').validity.valid)
+    return message('note', 'Enter a full date between 1970 and 2099 and a time. Showing the last valid one.');
+  const w = Date.parse($('date').value + 'T' + $('time').value.slice(0, 5) + 'Z'), zone = places[base].zone;
+  t = instant(w, zone);
+  const real = wall(t, zone);
+  message('note', real === w ? '' : `Clocks go forward in ${places[base].name} that day and ${clock(w)} is skipped: showing ${clock(real)}.`);
+  render(true);
+}
+$('date').oninput = $('time').oninput = readInputs;
+$('base').onchange = () => { base = +$('base').value; setInstant(t); save(); };
+$('now').onclick = () => setInstant(Math.floor(Date.now() / MIN) * MIN);
+for (const id of ['length', 'from', 'to', 'weekend', 'h12']) $(id).addEventListener('input', () => { render(true); save(); });
+
+function addCity() {
+  const c = findCity($('city').value);
+  if (!c) return message('addMsg', $('city').value.trim() ? 'City not found. Try a large city in the same time zone.' : 'Type a city first.');
+  if (places.some(p => p.name === c.name && p.zone === c.zone)) return message('addMsg', `${c.name} is already in the list.`);
+  if (places.length >= MAX) return message('addMsg', `You can compare up to ${MAX} cities.`);
+  places.push({ name: c.name, zone: c.zone });
+  $('city').value = '';
+  message('addMsg', '');
+  render(true); save();
+}
+$('add').onsubmit = e => { e.preventDefault(); addCity(); };
+$('city').oninput = () => message('addMsg', '');
+
+let drag = null;
+const move = e => {
+  const x = Math.min(1, Math.max(0, (e.clientX - drag.left) / drag.width));
+  const [start, end] = range;
+  setInstant(Math.min(end - CELL, start + Math.round(x * (end - start) / CELL) * CELL));
+};
+$('places').addEventListener('pointerdown', e => {
+  const bar = e.target.closest('.bar');
+  if (!bar || e.button) return;
+  drag = bar.getBoundingClientRect();
+  $('places').setPointerCapture(e.pointerId);
+  move(e);
+});
+$('places').addEventListener('pointermove', e => { if (drag) move(e); });
+for (const type of ['pointerup', 'pointercancel']) $('places').addEventListener(type, () => { drag = null; });
+
+render();
+</script>
+</body>
+</html>

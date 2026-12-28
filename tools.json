@@ -110,5 +110,13 @@
     "category": "Text",
     "tags": ["diff", "compare", "difference", "changes", "versions", "contract", "document", "code", "lines", "words"],
     "added": "2026-12-28"
+  },
+  {
+    "slug": "time-zone-planner",
+    "title": "Time Zone Converter & Meeting Planner",
+    "description": "Convert a time between cities, daylight saving included, and find the meeting hours that suit everyone.",
+    "category": "Time & Dates",
+    "tags": ["time zone", "timezone", "world clock", "meeting", "utc", "gmt", "est", "cet", "daylight saving", "remote", "call", "convert"],
+    "added": "2026-12-28"
   }
 ]
