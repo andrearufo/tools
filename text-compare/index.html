@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Text Compare — tools</title>
+<meta name="description" content="Compare two texts and see what was added, removed or reworded, line by line and word by word. Runs in your browser, nothing is uploaded.">
+<link rel="icon" href="../assets/favicon.svg">
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/site.js" defer></script>
+<style>
+  .texts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 16px; }
+  .options { gap: 12px 20px; align-items: center; margin: 16px 0; }
+  .stats { grid-template-columns: repeat(3, 1fr); margin-bottom: 16px; }
+  #diff { font-family: var(--mono); font-size: 0.85rem; }
+  #diff th, #diff td { padding: 4px 8px; vertical-align: top; }
+  #diff td:not(:last-child) { color: var(--muted); text-align: right; }
+  #diff td:last-child { width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; }
+  #diff .add { background: color-mix(in srgb, var(--good) 10%, transparent); }
+  #diff .del { background: color-mix(in srgb, var(--bad) 10%, transparent); }
+  #diff ins { background: color-mix(in srgb, var(--good) 28%, transparent); }
+  #diff del { background: color-mix(in srgb, var(--bad) 28%, transparent); text-decoration: none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Text Compare</h1>
+  <p class="lead">Paste two versions of a text to see what was added, removed or reworded.</p>
+
+  <div class="texts">
+    <div>
+      <label for="a">Original text</label>
+      <textarea id="a" spellcheck="false">Hi Sam,
+The meeting is on Monday at 10:00.
+Please bring the signed contract.
+See you soon,
+Alex</textarea>
+    </div>
+    <div>
+      <label for="b">Changed text</label>
+      <textarea id="b" spellcheck="false">Hi Sam,
+The meeting is on Tuesday at 10:30.
+Please bring the signed contract.
+Parking is behind the building.
+See you soon,
+Alex</textarea>
+    </div>
+  </div>
+
+  <div class="row options">
+    <label class="check"><input type="checkbox" id="case"> Ignore case</label>
+    <label class="check"><input type="checkbox" id="space"> Ignore extra spaces</label>
+    <label class="check"><input type="checkbox" id="fold" checked> Fold unchanged parts</label>
+  </div>
+  <div class="row options">
+    <button type="button" class="secondary small" id="swap">Swap texts</button>
+    <button type="button" class="secondary small" id="clear">Clear</button>
+    <button type="button" class="secondary small" id="copy" data-copy="#plain">Copy differences</button>
+  </div>
+
+  <div class="grid stats">
+    <div class="stat"><div class="value good" id="added">0</div><div class="label">lines added</div></div>
+    <div class="stat"><div class="value bad" id="removed">0</div><div class="label">lines removed</div></div>
+    <div class="stat"><div class="value" id="same">0</div><div class="label">lines unchanged</div></div>
+  </div>
+  <p id="status" class="small" role="status"></p>
+
+  <table id="diff">
+    <caption class="sr-only">Differences between the two texts</caption>
+    <thead><tr><th scope="col">Old</th><th scope="col">New</th><th scope="col">Text</th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <pre id="plain" hidden></pre>
+
+  <h2>How it works</h2>
+  <p class="small muted">The texts are compared line by line with the Myers algorithm, which finds the smallest set of
+    added and removed lines. A reworded line counts as one removed (−) and one added (+). Inside each changed part the
+    words are compared the same way, and the ones that differ get a stronger colour.</p>
+  <p class="small muted">A paragraph without line breaks is one line, however long it is. Text that moved to another
+    place shows as removed there and added here. “Ignore extra spaces” treats any run of spaces or tabs as one space and
+    skips spaces at the start and end of a line; blank lines still count.</p>
+  <p class="small muted">Limits: with more than 4,000 added and removed lines in total, the part that differs is shown as fully
+    replaced. Words are not highlighted in a changed part longer than 500,000 characters, or where little is left in common. The table shows up to 3,000 rows; “Copy differences” always contains all of them. Only plain text is
+    compared, not formatting. Your texts stay in this page: they are not uploaded or saved, and closing the page erases them.</p>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const MAX_EDITS = 4000, MAX_ROWS = 3000, MAX_WORD_CHARS = 500000, CONTEXT = 3;
+
+// Myers diff on two arrays of strings. Returns { ops: [[type, i, j]], exact }, type is '=', '-' or '+'.
+// ponytail: the trace takes O(edits²) memory, hence MAX_EDITS; use the linear-space variant to lift it.
+function diff(a, b) {
+  let start = 0, endA = a.length, endB = b.length;
+  while (start < endA && start < endB && a[start] === b[start]) start++;
+  while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) { endA--; endB--; }
+  const n = endA - start, m = endB - start, max = Math.min(n + m, MAX_EDITS), off = max + 1;
+  const v = new Int32Array(2 * max + 3), trace = [], middle = [];
+  let found = false;
+  for (let d = 0; d <= max && !found; d++) {
+    trace.push(v.slice(off - d - 1, off + d + 2));
+    for (let k = -d; k <= d; k += 2) {
+      let x = k === -d || (k !== d && v[off + k - 1] < v[off + k + 1]) ? v[off + k + 1] : v[off + k - 1] + 1;
+      while (x < n && x - k < m && a[start + x] === b[start + x - k]) x++;
+      v[off + k] = x;
+      if (x >= n && x - k >= m) { found = true; break; }
+    }
+  }
+  if (found) {
+    let x = n, y = m;
+    for (let d = trace.length - 1; d >= 0; d--) {
+      const t = trace[d], c = d + 1, k = x - y;
+      const pk = k === -d || (k !== d && t[c + k - 1] < t[c + k + 1]) ? k + 1 : k - 1;
+      const px = t[c + pk], py = px - pk;
+      while (x > px && y > py) middle.push(['=', start + --x, start + --y]);
+      if (d) middle.push(pk > k ? ['+', start + x, start + --y] : ['-', start + --x, start + y]);
+    }
+    middle.reverse();
+  } else {
+    for (let i = start; i < endA; i++) middle.push(['-', i, start]);
+    for (let j = start; j < endB; j++) middle.push(['+', endA, j]);
+  }
+  const ops = [];
+  for (let i = 0; i < start; i++) ops.push(['=', i, i]);
+  for (const op of middle) ops.push(op);
+  for (let i = endA; i < a.length; i++) ops.push(['=', i, endB + i - endA]);
+  return { ops, exact: found };
+}
+
+const segmenter = new Intl.Segmenter(undefined, { granularity: 'word' });
+const words = lines => lines.flatMap((line, i) =>
+  [...(i ? ['\n'] : []), ...Array.from(segmenter.segment(line), s => s.segment)]);
+
+// Compares the words of a removed and an added block. Returns, for each side, lines made of [text, changed] parts.
+function wordDiff(oldLines, newLines, key) {
+  const plain = [oldLines, newLines].map(lines => lines.map(line => [[line, false]]));
+  const size = [...oldLines, ...newLines].reduce((sum, line) => sum + line.length, 0);
+  if (!oldLines.length || !newLines.length || size > MAX_WORD_CHARS) return plain;
+  const a = words(oldLines), b = words(newLines);
+  const { ops, exact } = diff(a.map(key), b.map(key));
+  const kept = ops.reduce((sum, [t, i]) => sum + (t === '=' && a[i].trim() ? 2 * a[i].length : 0), 0);
+  if (!exact || kept < size * 0.3) return plain; // too different: highlighting every other word would not help
+  const build = (tokens, type, at) => {
+    const changed = new Set(ops.filter(op => op[0] === type).map(op => op[at])), lines = [[]];
+    tokens.forEach((text, i) => {
+      if (text === '\n') return lines.push([]);
+      const line = lines.at(-1), last = line.at(-1);
+      const mark = text.trim() || !$('space').checked
+        ? changed.has(i) || (!text.trim() && changed.has(i - 1) && changed.has(i + 1)) : false;
+      if (last && last[1] === mark) last[0] += text; else line.push([text, mark]);
+    });
+    return lines;
+  };
+  return [build(a, '-', 1), build(b, '+', 2)];
+}
+
+function addRow(body, cls, oldNo, newNo, sign, parts) {
+  const row = body.insertRow();
+  row.className = cls;
+  row.insertCell().textContent = oldNo;
+  row.insertCell().textContent = newNo;
+  const cell = row.insertCell();
+  cell.append(sign);
+  for (const [text, changed] of parts) {
+    if (!changed) { cell.append(text); continue; }
+    const mark = document.createElement(cls === 'add' ? 'ins' : 'del');
+    mark.textContent = text;
+    cell.append(mark);
+  }
+}
+
+function compare() {
+  const split = text => text ? text.split('\n') : [];
+  const a = split($('a').value), b = split($('b').value);
+  const ignoreCase = $('case').checked, ignoreSpace = $('space').checked;
+  const fold = s => ignoreCase ? s.toLowerCase() : s;
+  const lineKey = s => fold(ignoreSpace ? s.replace(/\s+/g, ' ').trim() : s);
+  const wordKey = s => fold(ignoreSpace && !s.trim() ? ' ' : s);
+  const { ops, exact } = diff(a.map(lineKey), b.map(lineKey));
+
+  // Group the operations in runs: unchanged lines, or removed lines followed by added ones.
+  const runs = [];
+  for (const [type, i, j] of ops) {
+    const same = type === '=';
+    if (!runs.length || runs.at(-1).same !== same) runs.push({ same, old: [], new: [] });
+    if (type !== '+') runs.at(-1).old.push(i);
+    if (type !== '-') runs.at(-1).new.push(j);
+  }
+
+  const body = document.createElement('tbody'), plain = [];
+  let added = 0, removed = 0, same = 0, hidden = 0;
+  const emit = (cls, oldNo, newNo, sign, parts) => {
+    if (body.rows.length < MAX_ROWS) addRow(body, cls, oldNo, newNo, sign, parts); else hidden++;
+  };
+  runs.forEach((run, r) => {
+    if (run.same) {
+      const count = run.new.length;
+      same += count;
+      const head = r ? CONTEXT : 0, tail = r < runs.length - 1 ? CONTEXT : 0;
+      const folded = $('fold').checked && count > head + tail + 1;
+      for (let n = 0; n < count; n++) {
+        if (folded && n === head) {
+          const skip = count - head - tail;
+          emit('muted', '', '', '', [[`⋯ ${skip.toLocaleString('en')} unchanged lines`, false]]);
+          plain.push(`… ${skip} unchanged lines`);
+          n += skip;
+          if (n >= count) break;
+        }
+        emit('', run.old[n] + 1, run.new[n] + 1, '  ', [[b[run.new[n]], false]]);
+        plain.push('  ' + b[run.new[n]]);
+      }
+      return;
+    }
+    removed += run.old.length;
+    added += run.new.length;
+    const oldLines = run.old.map(i => a[i]), newLines = run.new.map(j => b[j]);
+    const [oldParts, newParts] = body.rows.length < MAX_ROWS ? wordDiff(oldLines, newLines, wordKey) : [[], []];
+    run.old.forEach((i, n) => emit('del', i + 1, '', '− ', oldParts[n]));
+    run.new.forEach((j, n) => emit('add', '', j + 1, '+ ', newParts[n]));
+    plain.push(...oldLines.map(l => '- ' + l), ...newLines.map(l => '+ ' + l));
+  });
+
+  $('diff').tBodies[0].replaceWith(body);
+  $('added').textContent = added.toLocaleString('en');
+  $('removed').textContent = removed.toLocaleString('en');
+  $('same').textContent = same.toLocaleString('en');
+  const differ = added + removed > 0;
+  $('plain').textContent = differ ? plain.join('\n') : '';
+  $('copy').disabled = !differ;
+  $('diff').hidden = !differ;
+  $('status').className = differ && exact && !hidden ? 'sr-only' : 'small ' + (differ || !same ? 'muted' : 'good');
+  $('status').textContent = !a.length && !b.length ? 'Paste a text in each box to compare them.'
+    : !differ ? ($('a').value === $('b').value ? 'The two texts are identical.' : 'No differences with the current options.')
+    : [`Lines added: ${added.toLocaleString('en')}, removed: ${removed.toLocaleString('en')}.`,
+       exact ? '' : 'The texts are very different, so the part that differs is shown as fully replaced.',
+       hidden ? `${hidden.toLocaleString('en')} more rows are not shown: use “Copy differences” to get them all.` : '',
+      ].filter(Boolean).join(' ');
+}
+
+let timer;
+const later = () => { clearTimeout(timer); timer = setTimeout(compare, 150); };
+$('a').addEventListener('input', later);
+$('b').addEventListener('input', later);
+for (const id of ['case', 'space', 'fold']) $(id).addEventListener('change', compare);
+$('swap').addEventListener('click', () => {
+  [$('a').value, $('b').value] = [$('b').value, $('a').value];
+  compare();
+});
+$('clear').addEventListener('click', () => {
+  $('a').value = $('b').value = '';
+  compare();
+  $('a').focus();
+});
+compare();
+</script>
+</body>
+</html>

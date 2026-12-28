@@ -102,5 +102,13 @@
     "category": "Security & Privacy",
     "tags": ["qr", "qr code", "wifi", "url", "link", "vcard", "contact", "barcode", "svg", "png", "generator"],
     "added": "2026-12-26"
+  },
+  {
+    "slug": "text-compare",
+    "title": "Text Compare",
+    "description": "Compare two texts and see what was added, removed or reworded, line by line and word by word. Nothing is uploaded.",
+    "category": "Text",
+    "tags": ["diff", "compare", "difference", "changes", "versions", "contract", "document", "code", "lines", "words"],
+    "added": "2026-12-28"
   }
 ]
