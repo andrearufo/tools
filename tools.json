@@ -118,5 +118,13 @@
     "category": "Time & Dates",
     "tags": ["time zone", "timezone", "world clock", "meeting", "utc", "gmt", "est", "cet", "daylight saving", "remote", "call", "convert"],
     "added": "2026-12-28"
+  },
+  {
+    "slug": "photo-metadata-remover",
+    "title": "Photo Metadata Viewer & Remover",
+    "description": "See the GPS location, date and camera details hidden in your photos and remove them without losing quality.",
+    "category": "Images & Media",
+    "tags": ["exif", "gps", "location", "metadata", "privacy", "photo", "jpeg", "heic", "png", "webp", "avif", "iptc", "xmp", "strip"],
+    "added": "2026-12-29"
   }
 ]

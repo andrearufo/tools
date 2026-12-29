@@ -1,0 +1,548 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Photo Metadata Viewer & Remover — tools</title>
+<meta name="description" content="See the GPS location, date and camera details hidden in your photos and remove them without losing quality. Nothing is uploaded.">
+<link rel="icon" href="../assets/favicon.svg">
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/site.js" defer></script>
+<style>
+  .summary { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 28px 0 12px; }
+  .summary #total { flex: 1 1 220px; }
+  .results { list-style: none; padding: 0; margin: 0; }
+  .results .head { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
+  .results img { width: 56px; height: 56px; object-fit: cover; border-radius: 6px; background: var(--soft); flex: none; }
+  .results .info { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+  .results .name { font-weight: 500; }
+  .results summary { cursor: pointer; margin-top: 12px; }
+  .results h3 { font-size: 0.9rem; margin: 1.2em 0 0.2em; }
+  .results table { table-layout: fixed; }
+  .results th { width: 36%; vertical-align: top; }
+  .results td { overflow-wrap: anywhere; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Photo Metadata Viewer & Remover</h1>
+  <p class="lead">Photos can carry the place and time they were taken, your camera and even your name. See what is
+    hidden in yours, then save a clean copy with the same image quality. Your photos never leave your device.</p>
+
+  <label class="dropzone" id="drop">
+    <input type="file" id="files" class="sr-only" accept="image/*,.heic,.heif,.avif" multiple>
+    <strong>Drop photos here</strong> or click to choose<br>
+    <span class="small">JPEG, HEIC, PNG, WebP and AVIF, one or many</span>
+  </label>
+
+  <div class="summary" id="summary" hidden>
+    <div id="total" aria-live="polite"></div>
+    <button type="button" id="all">Download all clean</button>
+    <button type="button" id="clear" class="secondary">Clear</button>
+  </div>
+  <ul class="results stack" id="list"></ul>
+
+  <h2>What gets removed</h2>
+  <div class="grid small">
+    <div class="panel"><strong>Location</strong><br><span class="muted">GPS coordinates, altitude, direction, city names</span></div>
+    <div class="panel"><strong>Date and device</strong><br><span class="muted">When it was taken, phone or camera model, serial numbers, settings</span></div>
+    <div class="panel"><strong>People and text</strong><br><span class="muted">Author, copyright, captions, keywords, editing history, AI prompts</span></div>
+    <div class="panel"><strong>Hidden extras</strong><br><span class="muted">Embedded previews, motion photo clips, maker notes, content credentials</span></div>
+  </div>
+
+  <h2>How it works</h2>
+  <div class="small muted">
+    <p>The tool reads the file structure and leaves out the blocks that hold metadata (EXIF, XMP, IPTC, comments and
+      unknown data). The compressed image is copied as it is, never re-encoded, so there is no quality loss. In HEIC and AVIF
+      files the metadata is overwritten with blanks, so the file size stays the same. Every clean copy is then read
+      again to check that nothing is left.</p>
+    <p><strong>What stays:</strong> the color profile, and the rotation flag if the photo needs it to appear upright.
+      HDR photos may lose their extra brightness, because it can depend on the removed
+      data, and the print resolution (DPI) may be reset.</p>
+    <p><strong>Limits:</strong> this does not change what is visible in the picture (faces, signs, watermarks), invisible
+      watermarks, or the file name. TIFF, GIF and camera RAW files are not supported. Some phones already
+      remove the location when you pick a photo in a web page: the original in your gallery may still contain it.
+      Keep your originals: the date and place cannot be put back into a clean copy.</p>
+  </div>
+</main>
+<script>
+  // --- Reading and cleaning (no DOM here) ---
+  const text = (b, enc = 'utf-8') => new TextDecoder(enc).decode(b);
+  const latin = b => String.fromCharCode(...b.subarray(0, 4096)); // TextDecoder('latin1') is really windows-1252
+  const view = b => new DataView(b.buffer, b.byteOffset, b.byteLength);
+  const tidy = s => s.replace(/\0+$/, '').trim();
+  const bytes = s => Uint8Array.from(s, c => c.charCodeAt(0));
+  const DAMAGED = 'This file looks damaged or incomplete.';
+
+  // Collects what was found: rows grouped by section.
+  class Found {
+    sections = new Map();
+    orientation = 1;
+    location = null; // "lat, lon"
+    add(section, label, value) {
+      value = tidy(String(value));
+      if (!value) return;
+      if (value.length > 1500) value = value.slice(0, 1500) + '…';
+      if (!this.sections.has(section)) this.sections.set(section, []);
+      this.sections.get(section).push([label, value]);
+    }
+  }
+
+  const TAGS = {
+    0x010E: ['People and text', 'Description'], 0x013B: ['People and text', 'Artist'], 0x8298: ['People and text', 'Copyright'],
+    0x9C9B: ['People and text', 'Title'], 0x9C9C: ['People and text', 'Comment'], 0x9C9D: ['People and text', 'Author'],
+    0x9C9E: ['People and text', 'Keywords'], 0x9C9F: ['People and text', 'Subject'], 0x9286: ['People and text', 'User comment'],
+    0xA430: ['People and text', 'Camera owner'],
+    0x0132: ['Date and time', 'Modified'], 0x9003: ['Date and time', 'Taken'], 0x9004: ['Date and time', 'Digitized'],
+    0x9011: ['Date and time', 'Time zone'],
+    0x010F: ['Device', 'Make'], 0x0110: ['Device', 'Model'], 0x0131: ['Device', 'Software'], 0x013C: ['Device', 'Host computer'],
+    0xA431: ['Device', 'Serial number'], 0xA433: ['Device', 'Lens make'], 0xA434: ['Device', 'Lens'], 0xA435: ['Device', 'Lens serial number'],
+    0xA420: ['Device', 'Unique image ID'],
+    0x829A: ['Camera settings', 'Exposure', v => (v >= 0.3 ? +v.toFixed(1) : '1/' + Math.round(1 / v)) + ' s'],
+    0x829D: ['Camera settings', 'Aperture', v => 'f/' + +v.toFixed(1)], 0x8827: ['Camera settings', 'ISO'],
+    0x920A: ['Camera settings', 'Focal length', v => +v.toFixed(1) + ' mm'],
+    0xA405: ['Camera settings', 'Focal length (35 mm)', v => v + ' mm'],
+    0x9209: ['Camera settings', 'Flash', v => v & 1 ? 'Fired' : 'Did not fire'],
+  };
+  const TYPE_SIZE = [0, 1, 1, 2, 4, 8, 1, 1, 2, 4, 8, 4, 8];
+
+  function readIfd(b, dv, le, at) {
+    const tags = new Map();
+    if (!at || at + 2 > b.length) return { tags, next: 0 };
+    const n = dv.getUint16(at, le);
+    for (let i = 0, p = at + 2; i < n && p + 12 <= b.length; i++, p += 12) {
+      const type = dv.getUint16(p + 2, le), count = dv.getUint32(p + 4, le), len = (TYPE_SIZE[type] || 0) * count;
+      const start = len > 4 ? dv.getUint32(p + 8, le) : p + 8;
+      if (!len || start + len > b.length) continue;
+      const raw = b.subarray(start, start + len);
+      const num = k => {
+        const o = start + k * TYPE_SIZE[type];
+        switch (type) {
+          case 3: return dv.getUint16(o, le);
+          case 4: return dv.getUint32(o, le);
+          case 5: return dv.getUint32(o, le) / dv.getUint32(o + 4, le);
+          case 8: return dv.getInt16(o, le);
+          case 9: return dv.getInt32(o, le);
+          case 10: return dv.getInt32(o, le) / dv.getInt32(o + 4, le);
+          case 11: return dv.getFloat32(o, le);
+          case 12: return dv.getFloat64(o, le);
+          default: return b[o];
+        }
+      };
+      tags.set(dv.getUint16(p, le), { type, count, raw, num });
+    }
+    const end = at + 2 + n * 12;
+    return { tags, next: end + 4 <= b.length ? dv.getUint32(end, le) : 0 };
+  }
+
+  function readExif(b, found) {
+    if (latin(b.subarray(0, 6)) === 'Exif\0\0') b = b.subarray(6);
+    const order = latin(b.subarray(0, 2));
+    if (b.length < 8 || (order !== 'II' && order !== 'MM')) return b.some(x => x) && found.add('Other', 'EXIF', `Unreadable block, ${b.length} bytes`);
+    const le = order === 'II', dv = view(b);
+    const main = readIfd(b, dv, le, dv.getUint32(4, le));
+    const sub = id => readIfd(b, dv, le, main.tags.get(id)?.num(0)).tags;
+    const exif = sub(0x8769), gps = sub(0x8825);
+    let technical = 0;
+    for (const [id, t] of [...main.tags, ...exif]) {
+      if (id === 0x0112) { const o = t.num(0); if (o >= 1 && o <= 8) found.orientation = o; continue; }
+      if (id === 0x8769 || id === 0x8825) continue;
+      if (id === 0x927C) { found.add('Other', 'Maker notes', `${t.raw.length} bytes of private data from the camera maker`); continue; }
+      const def = TAGS[id];
+      if (!def) { technical++; continue; }
+      let v;
+      if (id >= 0x9C9B && id <= 0x9C9F) v = text(t.raw, 'utf-16le');
+      else if (id === 0x9286) v = latin(t.raw.subarray(0, 7)) === 'UNICODE' ? text(t.raw.subarray(8), le ? 'utf-16le' : 'utf-16be') : text(t.raw.subarray(8));
+      else if (t.type === 2 || t.type === 7) v = text(t.raw);
+      else { v = t.num(0); if (!Number.isFinite(v) || !v && id !== 0x9209) continue; }
+      found.add(def[0], def[1], def[2] && typeof v === 'number' ? def[2](v) : v);
+    }
+    if (technical) found.add('Other', 'Technical fields', technical);
+
+    const str = id => gps.has(id) ? tidy(text(gps.get(id).raw)) : '';
+    const dms = id => { const t = gps.get(id); return t?.count >= 3 ? t.num(0) + (t.num(1) || 0) / 60 + (t.num(2) || 0) / 3600 : NaN; };
+    const lat = dms(2) * (str(1) === 'S' ? -1 : 1), lon = dms(4) * (str(3) === 'W' ? -1 : 1);
+    if (Number.isFinite(lat) && Number.isFinite(lon)) {
+      found.location = lat.toFixed(6) + ', ' + lon.toFixed(6);
+      found.add('Location', 'Coordinates', found.location);
+    }
+    const alt = gps.get(6)?.num(0), dir = gps.get(17)?.num(0);
+    if (Number.isFinite(alt)) found.add('Location', 'Altitude', Math.round(alt) * (gps.get(5)?.num(0) === 1 ? -1 : 1) + ' m');
+    if (Number.isFinite(dir)) found.add('Location', 'Camera direction', Math.round(dir) + '°');
+    found.add('Location', 'GPS date (UTC)', str(29));
+    if (gps.size && !found.sections.has('Location')) found.add('Other', 'GPS block', `${gps.size} fields, no position`);
+
+    const thumb = readIfd(b, dv, le, main.next).tags;
+    if (thumb.size) found.add('Other', 'Embedded preview', 'A small copy of the photo, which may show it before edits');
+  }
+
+  const XMP = [
+    ['Location', 'Latitude', 'exif:GPSLatitude'], ['Location', 'Longitude', 'exif:GPSLongitude'],
+    ['Location', 'City', 'photoshop:City'], ['Location', 'Country', 'photoshop:Country'],
+    ['People and text', 'Creator', 'dc:creator'], ['People and text', 'Title', 'dc:title'], ['People and text', 'Description', 'dc:description'],
+    ['People and text', 'Rights', 'dc:rights'], ['People and text', 'Keywords', 'dc:subject'],
+    ['Date and time', 'Created (XMP)', 'xmp:CreateDate'], ['Date and time', 'Modified (XMP)', 'xmp:ModifyDate'],
+    ['Device', 'Creator tool', 'xmp:CreatorTool'],
+  ];
+  function readXmp(b, found) {
+    const s = tidy(text(b));
+    if (!s) return;
+    for (const [section, label, name] of XMP) {
+      const m = s.match(new RegExp(`\\s${name}\\s*=\\s*["']([^"']*)`)) || s.match(new RegExp(`<${name}[^>]*>([^]*?)</${name}>`));
+      if (m) found.add(section, label, m[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
+        .replace(/&(lt|gt|quot|apos|amp);/g, (_, e) => ({ lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' })[e]));
+    }
+    found.add('Other', 'XMP data', s);
+  }
+
+  const IPTC = { 5: 'Title', 25: 'Keyword', 80: 'Author', 105: 'Headline', 110: 'Credit', 116: 'Copyright', 120: 'Caption', 90: 'City', 92: 'Place', 95: 'Region', 101: 'Country' };
+  function readPhotoshop(b, found) {
+    found.add('Other', 'Photoshop / IPTC data', b.length + ' bytes');
+    let p = 14; // after "Photoshop 3.0\0"
+    while (p + 12 <= b.length && latin(b.subarray(p, p + 4)) === '8BIM') {
+      const id = view(b).getUint16(p + 4);
+      p += 6 + ((b[p + 6] + 2) & ~1);
+      if (p + 4 > b.length) return;
+      const len = view(b).getUint32(p), data = b.subarray(p + 4, p + 4 + len);
+      p += 4 + len + (len & 1);
+      if (id !== 0x0404) continue;
+      for (let q = 0; q + 5 <= data.length && data[q] === 0x1C;) {
+        const size = data[q + 3] << 8 | data[q + 4], label = IPTC[data[q + 2]];
+        if (data[q + 1] === 2 && label) found.add(data[q + 2] >= 90 && data[q + 2] <= 101 ? 'Location' : 'People and text', label, text(data.subarray(q + 5, q + 5 + size)));
+        q += 5 + size;
+      }
+    }
+  }
+
+  // A minimal EXIF block holding only the rotation flag.
+  const tiff = o => new Uint8Array([0x4D, 0x4D, 0, 42, 0, 0, 0, 8, 0, 1, 1, 0x12, 0, 3, 0, 0, 0, 1, 0, o, 0, 0, 0, 0, 0, 0]);
+
+  function cleanJpeg(b, found) {
+    const parts = [b.subarray(0, 2)];
+    let p = 2, seenEoi = false;
+    while (p + 1 < b.length) {
+      if (b[p] !== 0xFF) throw new Error(DAMAGED);
+      if (b[p + 1] === 0xFF) { p++; continue; } // fill byte
+      const m = b[p + 1];
+      if (m === 0xD9) { parts.push(b.subarray(p, p += 2)); seenEoi = true; break; }
+      const end = p + 2 + (b[p + 2] << 8 | b[p + 3]);
+      if (!(end >= p + 4 && end <= b.length)) throw new Error(DAMAGED);
+      const seg = b.subarray(p, end), data = seg.subarray(4), id = latin(data.subarray(0, 40));
+      p = end;
+      if (m === 0xDA) { // scan: copy compressed data up to the next real marker
+        const start = p - seg.length;
+        while (p < b.length && !(b[p] === 0xFF && p + 1 < b.length && b[p + 1] !== 0 && b[p + 1] !== 0xFF && !(b[p + 1] >= 0xD0 && b[p + 1] <= 0xD7))) p++;
+        parts.push(b.subarray(start, p));
+      } else if (m === 0xE1 && id.startsWith('Exif\0')) readExif(data, found);
+      else if (m === 0xE1 && id.startsWith('http://ns.adobe.com/xap/1.0/\0')) readXmp(data.subarray(29), found);
+      else if (m === 0xED && id.startsWith('Photoshop 3.0\0')) readPhotoshop(data, found);
+      else if (m === 0xFE) found.add('People and text', 'Comment', text(data));
+      else if (m === 0xE0 && id.startsWith('JFIF\0') || m === 0xE2 && id.startsWith('ICC_PROFILE\0') || m === 0xEE && id.startsWith('Adobe')) parts.push(seg);
+      else if (m >= 0xE0 && m <= 0xEF) found.add('Other', 'Data block APP' + (m - 0xE0), `${/^[\w:/. -]{3,}/.exec(id)?.[0] || 'Unknown'}, ${data.length} bytes`);
+      else parts.push(seg);
+    }
+    if (seenEoi && p < b.length) found.add('Other', 'Data after the image', `${b.length - p} bytes, such as a motion photo clip or an extra image`);
+    if (found.orientation > 1) {
+      const t = tiff(found.orientation);
+      // JFIF, when present, must stay first
+      parts.splice(parts[1]?.[1] === 0xE0 ? 2 : 1, 0, new Uint8Array([0xFF, 0xE1, 0, t.length + 8, ...bytes('Exif\0\0'), ...t]));
+    }
+    return parts;
+  }
+
+  function crc32(b) {
+    let c = -1;
+    for (const x of b) { c ^= x; for (let k = 0; k < 8; k++) c = c & 1 ? c >>> 1 ^ 0xEDB88320 : c >>> 1; }
+    return ~c >>> 0;
+  }
+  async function inflate(b) { // reads at most ~64 KB of text
+    try {
+      const reader = new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate')).getReader();
+      const chunks = [];
+      for (let n = 0; n < 65536;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value); n += value.length;
+      }
+      reader.cancel().catch(() => {});
+      return new Uint8Array(await new Blob(chunks).arrayBuffer());
+    } catch { return bytes('(compressed text)'); }
+  }
+
+  const PNG_KEEP = new Set('IHDR PLTE IDAT IEND tRNS gAMA cHRM sRGB iCCP sBIT cICP mDCV cLLI bKGD pHYs hIST sPLT acTL fcTL fdAT'.split(' '));
+  async function cleanPng(b, found) {
+    const parts = [b.subarray(0, 8)];
+    let p = 8, ended = false;
+    while (!ended && p + 12 <= b.length) {
+      const len = view(b).getUint32(p), type = latin(b.subarray(p + 4, p + 8)), end = p + 12 + len;
+      if (end > b.length) throw new Error(DAMAGED);
+      const data = b.subarray(p + 8, p + 8 + len);
+      if (PNG_KEEP.has(type)) parts.push(b.subarray(p, end));
+      else if (type === 'eXIf') readExif(data, found);
+      else if (type === 'tEXt' || type === 'zTXt' || type === 'iTXt') {
+        const z = data.indexOf(0), key = latin(data.subarray(0, Math.max(z, 0)));
+        let body = data.subarray(z + 1);
+        if (type === 'zTXt') body = await inflate(body.subarray(1));
+        if (type === 'iTXt') {
+          const packed = body[0], lang = body.indexOf(0, 2);
+          body = body.subarray(body.indexOf(0, lang + 1) + 1);
+          if (packed) body = await inflate(body);
+        }
+        if (key === 'XML:com.adobe.xmp') readXmp(body, found);
+        else found.add('People and text', key || 'Text', type === 'iTXt' ? text(body) : latin(body));
+      } else if (type === 'tIME' && len === 7) {
+        const two = n => String(n).padStart(2, '0');
+        found.add('Date and time', 'Modified (UTC)', `${view(data).getUint16(0)}-${two(data[2])}-${two(data[3])} ${two(data[4])}:${two(data[5])}:${two(data[6])}`);
+      } else found.add('Other', 'Data block ' + type, len + ' bytes');
+      ended = type === 'IEND';
+      p = end;
+    }
+    if (!ended) throw new Error(DAMAGED);
+    if (p < b.length) found.add('Other', 'Data after the image', b.length - p + ' bytes');
+    if (found.orientation > 1) {
+      const t = tiff(found.orientation), c = new Uint8Array(12 + t.length);
+      view(c).setUint32(0, t.length);
+      c.set(bytes('eXIf'), 4);
+      c.set(t, 8);
+      view(c).setUint32(8 + t.length, crc32(c.subarray(4, 8 + t.length)));
+      parts.splice(2, 0, c);
+    }
+    return parts;
+  }
+
+  const WEBP_KEEP = new Set(['VP8X', 'VP8 ', 'VP8L', 'ALPH', 'ANIM', 'ANMF', 'ICCP']);
+  function cleanWebp(b, found) {
+    const riffEnd = 8 + view(b).getUint32(4, true);
+    if (riffEnd > b.length + 1) throw new Error(DAMAGED);
+    const parts = [b.slice(0, 12)];
+    let p = 12, vp8x;
+    while (p + 8 <= Math.min(riffEnd, b.length)) {
+      const type = latin(b.subarray(p, p + 4)), len = view(b).getUint32(p + 4, true), end = p + 8 + len;
+      if (end > b.length) throw new Error(DAMAGED);
+      const data = b.subarray(p + 8, end);
+      if (WEBP_KEEP.has(type)) {
+        const chunk = type === 'VP8X' ? (vp8x = b.slice(p, end)) : b.subarray(p, end);
+        parts.push(chunk);
+        if (len & 1) parts.push(new Uint8Array(1));
+      } else if (type === 'EXIF') readExif(data, found);
+      else if (type === 'XMP ') readXmp(data, found);
+      else found.add('Other', 'Data block ' + type, len + ' bytes');
+      p = end + (len & 1);
+    }
+    if (riffEnd < b.length) found.add('Other', 'Data after the image', b.length - riffEnd + ' bytes');
+    if (vp8x) {
+      vp8x[8] &= ~0x0C; // "has EXIF" and "has XMP" flags
+      if (found.orientation > 1) {
+        const t = tiff(found.orientation);
+        vp8x[8] |= 8;
+        parts.push(new Uint8Array([...bytes('EXIF'), t.length, 0, 0, 0, ...t]));
+      }
+    }
+    view(parts[0]).setUint32(4, parts.reduce((s, x) => s + x.length, 0) - 8, true);
+    return parts;
+  }
+
+  // HEIC / AVIF: positions inside the file matter, so metadata is overwritten in place.
+  function* boxes(b, p, end) {
+    const dv = view(b);
+    while (p + 8 <= end) {
+      let size = dv.getUint32(p), head = 8;
+      if (size === 1 && p + 16 <= end) { size = Number(dv.getBigUint64(p + 8)); head = 16; }
+      if (size === 0) size = end - p;
+      if (size < head || p + size > end) return p;
+      yield { type: latin(b.subarray(p + 4, p + 8)), start: p, data: p + head, end: p + size };
+      p += size;
+    }
+    return p;
+  }
+  function cleanHeif(src, found) {
+    const b = src.slice(), dv = view(b);
+    const blank = x => { b.set(bytes('free'), x.start + 4); b.fill(0, x.data, x.end); };
+    const uint = (p, n) => n === 0 ? 0 : n === 2 ? dv.getUint16(p) : n === 4 ? dv.getUint32(p) : Number(dv.getBigUint64(p));
+    const walk = boxes(b, 0, b.length);
+    let step, meta;
+    while (!(step = walk.next()).done) {
+      const x = step.value;
+      if (x.type === 'meta') meta = x;
+      else if (x.type === 'moov') {
+        for (const y of boxes(b, x.data, x.end)) if (y.type === 'udta' || y.type === 'meta') { found.add('Other', 'Sequence data', y.end - y.data + ' bytes'); blank(y); }
+      } else if (!['ftyp', 'mdat', 'free', 'skip', 'moof', 'sidx', 'mfra'].includes(x.type)) {
+        found.add('Other', 'Data block ' + x.type, `${x.end - x.data} bytes${x.type === 'mpvd' ? ' (motion photo clip)' : ''}`);
+        blank(x);
+      }
+    }
+    const tail = step.value;
+    if (!meta) throw new Error(DAMAGED);
+    const kids = {};
+    for (const x of boxes(b, meta.data + 4, meta.end)) kids[x.type] = x;
+    if (!kids.iinf || !kids.iloc) throw new Error(DAMAGED);
+
+    const targets = new Map(); // item id -> 'Exif' | 'xmp'
+    for (const x of boxes(b, kids.iinf.data + (b[kids.iinf.data] ? 8 : 6), kids.iinf.end)) {
+      const v = b[x.data];
+      if (x.type !== 'infe' || v < 2) continue;
+      const wide = v === 2 ? 2 : 4, at = x.data + 4 + wide + 2, type = latin(b.subarray(at, at + 4));
+      if (type === 'Exif') targets.set(uint(x.data + 4, wide), type);
+      else if (type === 'mime') targets.set(uint(x.data + 4, wide), 'xmp');
+    }
+    const ver = b[kids.iloc.data];
+    let p = kids.iloc.data + 4;
+    const offSize = b[p] >> 4, lenSize = b[p] & 15, baseSize = b[p + 1] >> 4, idxSize = ver ? b[p + 1] & 15 : 0, wide = ver < 2 ? 2 : 4;
+    p += 2;
+    let count = uint(p, wide);
+    p += wide;
+    while (count-- > 0) {
+      const id = uint(p, wide); p += wide;
+      let method = 0;
+      if (ver) { method = dv.getUint16(p) & 15; p += 2; }
+      p += 2; // data reference
+      let base = uint(p, baseSize); p += baseSize;
+      if (method === 1) base += kids.idat?.data ?? NaN;
+      const kind = targets.get(id), extents = [];
+      let n = dv.getUint16(p); p += 2;
+      for (; n > 0; n--) {
+        p += idxSize;
+        const from = base + uint(p, offSize), len = uint(p + offSize, lenSize);
+        p += offSize + lenSize;
+        if (!kind) continue;
+        if (method > 1 || !(from + len <= tail)) throw new Error(DAMAGED);
+        extents.push(b.subarray(from, len ? from + len : tail));
+      }
+      if (!kind) continue;
+      const data = new Uint8Array(extents.reduce((s, x) => s + x.length, 0));
+      let o = 0;
+      for (const x of extents) { data.set(x, o); o += x.length; }
+      if (kind === 'xmp') { readXmp(data, found); extents.forEach(x => x.fill(0x20)); continue; }
+      if (data.length > 4) readExif(data.subarray(4 + view(data).getUint32(0)), found);
+      extents.forEach(x => x.fill(0));
+      if (extents[0]?.length >= 30) extents[0].set(tiff(found.orientation), 4);
+    }
+    if (tail < b.length) found.add('Other', 'Data after the image', b.length - tail + ' bytes');
+    return [b.subarray(0, tail)];
+  }
+
+  async function clean(b) {
+    const found = new Found(), sig = latin(b.subarray(0, 12)), brand = sig.slice(8);
+    let parts, type;
+    if (sig.startsWith('\xFF\xD8\xFF')) { type = 'image/jpeg'; parts = cleanJpeg(b, found); }
+    else if (sig.startsWith('\x89PNG\r\n\x1A\n')) { type = 'image/png'; parts = await cleanPng(b, found); }
+    else if (sig.startsWith('RIFF') && brand === 'WEBP') { type = 'image/webp'; parts = cleanWebp(b, found); }
+    else if (sig.slice(4, 8) === 'ftyp' && /^(hei|hev|mif1|msf1|avi[fs])/.test(brand)) { type = brand.startsWith('avi') ? 'image/avif' : 'image/heic'; parts = cleanHeif(b, found); }
+    else throw new Error('Not supported: choose a JPEG, HEIC, PNG, WebP or AVIF image.');
+    return { parts, type, found };
+  }
+  // --- End of reading and cleaning ---
+
+  const $ = s => document.querySelector(s);
+  const EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/heic': 'heic', 'image/avif': 'avif' };
+  const ORDER = ['Location', 'Date and time', 'Device', 'People and text', 'Camera settings', 'Other'];
+  const items = [];
+  let queue = Promise.resolve(), uid = 0; // one photo at a time keeps memory low
+
+  const size = n => n < 1024 ? n + ' B' : n < 1048576 ? Math.round(n / 1024) + ' KB' : (n / 1048576).toFixed(2) + ' MB';
+  const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+
+  function addFiles(files) {
+    for (const file of files) {
+      const li = el('li', { className: 'card' });
+      li.innerHTML = `<div class="head"><img alt="" hidden><div class="info"><div class="name"></div><div class="small status">Reading…</div></div>
+        <a class="btn small" hidden>Download clean</a><button type="button" class="secondary small">✕</button></div>`;
+      li.querySelector('.name').textContent = file.name;
+      li.querySelector('button').setAttribute('aria-label', 'Remove ' + file.name + ' from the list');
+      const item = { file, li };
+      li.querySelector('button').onclick = () => {
+        items.splice(items.indexOf(item), 1);
+        URL.revokeObjectURL(item.url);
+        li.remove();
+        summary();
+      };
+      $('#list').append(li);
+      items.push(item);
+      queue = queue.then(() => items.includes(item) && process(item));
+    }
+    summary();
+  }
+
+  async function process(item) {
+    const { file, li } = item, status = li.querySelector('.status');
+    try {
+      const { parts, type, found } = await clean(new Uint8Array(await file.arrayBuffer()));
+      const blob = new Blob(parts, { type });
+      const again = await clean(new Uint8Array(await blob.arrayBuffer()));
+      if (again.found.sections.size) throw new Error('Some metadata could not be removed from this file.');
+      if (!items.includes(item)) return;
+      item.found = found;
+      item.url = URL.createObjectURL(blob);
+      const dot = file.name.lastIndexOf('.');
+      item.name = (dot > 0 ? file.name.slice(0, dot) : file.name) + '-clean' + (dot > 0 ? file.name.slice(dot) : '.' + EXT[type]);
+      const img = li.querySelector('img'), a = li.querySelector('a');
+      img.onload = () => (img.hidden = false); // stays hidden if the browser can't show HEIC
+      img.src = item.url;
+      Object.assign(a, { href: item.url, download: item.name, hidden: false });
+      a.setAttribute('aria-label', 'Download clean copy of ' + file.name);
+
+      const names = ORDER.filter(s => found.sections.has(s)), place = found.sections.has('Location');
+      status.replaceChildren(
+        names.length
+          ? el('span', { className: place ? 'bad' : '' }, 'Found: ' + names.map(n => n.toLowerCase()).join(', ').replace(/other$/, names.length > 1 ? 'other data' : 'technical data only'))
+          : el('span', { className: 'good' }, 'No metadata found'),
+        el('span', { className: 'muted' }, ` · ${size(file.size)} → ${size(blob.size)}` + (found.orientation > 1 ? ' · rotation kept' : '')));
+      if (names.length) li.append(details(found, names, place));
+    } catch (e) {
+      status.replaceChildren(el('span', { className: 'bad' }, e instanceof RangeError || e instanceof TypeError ? DAMAGED : e.message));
+      item.failed = true;
+    }
+    summary();
+  }
+
+  function details(found, names, open) {
+    const d = el('details', { open }, el('summary', { className: 'small' }, 'What was in the original'));
+    for (const name of names) {
+      d.append(el('h3', {}, name));
+      const body = el('tbody');
+      for (const [label, value] of found.sections.get(name)) {
+        const td = el('td', {}, el('span', {}, value));
+        if (value === found.location) {
+          td.firstChild.id = 'loc' + ++uid;
+          const copy = el('button', { type: 'button', className: 'secondary small' }, 'Copy');
+          copy.dataset.copy = '#loc' + uid;
+          copy.setAttribute('aria-label', 'Copy coordinates');
+          td.append(' ', copy);
+        }
+        body.append(el('tr', {}, el('th', { scope: 'row' }, label), td));
+      }
+      d.append(el('table', {}, body));
+    }
+    return d;
+  }
+
+  function summary() {
+    const done = items.filter(i => i.url), busy = items.some(i => !i.url && !i.failed);
+    const located = done.filter(i => i.found.sections.has('Location')).length;
+    $('#summary').hidden = !items.length;
+    $('#all').disabled = !done.length || busy;
+    $('#total').textContent = busy ? 'Reading…'
+      : `${done.length} clean ${done.length === 1 ? 'copy' : 'copies'} ready` + (done.length ? ` · ${located || 'none'} of the originals had a location` : '');
+  }
+
+  $('#files').onchange = e => { addFiles(e.target.files); e.target.value = ''; };
+  addEventListener('dragover', e => { e.preventDefault(); $('#drop').classList.add('over'); });
+  addEventListener('dragleave', e => { if (!e.relatedTarget) $('#drop').classList.remove('over'); });
+  addEventListener('drop', e => { e.preventDefault(); $('#drop').classList.remove('over'); addFiles(e.dataTransfer.files); });
+  addEventListener('paste', e => addFiles(e.clipboardData.files));
+
+  $('#all').onclick = async () => {
+    for (const i of items.filter(i => i.url)) {
+      el('a', { href: i.url, download: i.name }).click();
+      await new Promise(r => setTimeout(r, 300)); // browsers drop rapid-fire downloads
+    }
+  };
+  $('#clear').onclick = () => {
+    items.forEach(i => URL.revokeObjectURL(i.url));
+    items.length = 0;
+    $('#list').innerHTML = '';
+    summary();
+  };
+</script>
+</body>
+</html>
