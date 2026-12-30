@@ -72,7 +72,7 @@ and what is better done privately in the browser than on an upload site.
 
 ## Health
 - [x] BMI calculator (with healthy weight range) → `bmi-calculator`
-- [ ] Calorie needs calculator (BMR / TDEE)
+- [x] Calorie needs calculator (BMR / TDEE) → `calorie-calculator`
 - [ ] Running pace calculator (pace, time, distance, splits)
 - [ ] Pregnancy due date calculator
 - [ ] Water intake calculator

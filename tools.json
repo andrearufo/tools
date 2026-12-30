@@ -126,5 +126,13 @@
     "category": "Images & Media",
     "tags": ["exif", "gps", "location", "metadata", "privacy", "photo", "jpeg", "heic", "png", "webp", "avif", "iptc", "xmp", "strip"],
     "added": "2026-12-29"
+  },
+  {
+    "slug": "calorie-calculator",
+    "title": "Calorie Needs Calculator",
+    "description": "Daily calories to maintain, lose or gain weight, from your BMR and activity level, with macro ranges.",
+    "category": "Health",
+    "tags": ["calorie", "tdee", "bmr", "diet", "weight loss", "macros", "protein", "mifflin", "energy", "kcal"],
+    "added": "2026-12-30"
   }
 ]

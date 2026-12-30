@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Calorie Needs Calculator — tools</title>
+<meta name="description" content="Daily calories to maintain, lose or gain weight (BMR and TDEE), with macro ranges. Runs in your browser.">
+<link rel="icon" href="../assets/favicon.svg">
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/site.js" defer></script>
+<style>
+  fieldset { border: 0; padding: 0; margin: 0 0 16px; display: flex; gap: 20px; flex-wrap: wrap; }
+  legend { font-size: 0.85rem; color: var(--muted); margin-bottom: 6px; padding: 0; }
+  .row { margin-bottom: 16px; }
+  .row .grow { flex: 1 1 120px; }
+  td:not(:first-child), th:not(:first-child) { text-align: right; }
+  #msg { margin: 0 0 12px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Calorie Needs Calculator</h1>
+  <p class="lead">Estimate how many calories you burn in a day and how much to eat to keep, lose or gain
+    weight. For adults, in metric or US units.</p>
+
+  <fieldset id="units">
+    <legend>Units</legend>
+    <label class="check"><input type="radio" name="u" value="metric" checked> Metric (cm, kg)</label>
+    <label class="check"><input type="radio" name="u" value="us"> US (ft, in, lb)</label>
+  </fieldset>
+  <fieldset>
+    <legend>Sex (the formula needs it)</legend>
+    <label class="check"><input type="radio" name="sex" value="f" checked> Female</label>
+    <label class="check"><input type="radio" name="sex" value="m"> Male</label>
+  </fieldset>
+
+  <div class="row inputs">
+    <div class="grow"><label for="age">Age (years)</label><input id="age" type="number" inputmode="numeric" min="18" max="100" value="35"></div>
+    <div class="grow metric"><label for="cm">Height (cm)</label><input id="cm" type="number" inputmode="decimal" step="any" min="0" value="168"></div>
+    <div class="grow metric"><label for="kg">Weight (kg)</label><input id="kg" type="number" inputmode="decimal" step="any" min="0" value="65"></div>
+    <div class="grow us" hidden><label for="ft">Height (ft)</label><input id="ft" type="number" inputmode="numeric" min="0" value="5"></div>
+    <div class="grow us" hidden><label for="in">+ inches</label><input id="in" type="number" inputmode="decimal" step="any" min="0" value="6"></div>
+    <div class="grow us" hidden><label for="lb">Weight (lb)</label><input id="lb" type="number" inputmode="decimal" step="any" min="0" value="143"></div>
+  </div>
+  <div class="row inputs">
+    <div class="grow"><label for="act">Activity level</label>
+      <select id="act">
+        <option value="1.2">Sedentary: desk job, little or no exercise</option>
+        <option value="1.375" selected>Light: exercise 1–3 days a week</option>
+        <option value="1.55">Moderate: exercise 3–5 days a week</option>
+        <option value="1.725">Very active: hard exercise 6–7 days a week</option>
+        <option value="1.9">Extra active: physical job or training twice a day</option>
+      </select></div>
+  </div>
+
+  <section class="card" aria-live="polite">
+    <p id="msg" class="bad" hidden></p>
+    <div class="grid">
+      <div class="stat"><div class="value" id="tdee">—</div><div class="label">kcal/day to keep your weight (TDEE)</div></div>
+      <div class="stat"><div class="value" id="bmr">—</div><div class="label">kcal/day burned at rest (BMR)</div></div>
+      <div class="stat"><div class="value" id="kj">—</div><div class="label">kJ/day to keep your weight</div></div>
+    </div>
+  </section>
+
+  <div id="results">
+    <h2>Calories by goal</h2>
+    <table>
+      <thead><tr><th>Goal</th><th>Change per week</th><th>kcal per day</th></tr></thead>
+      <tbody id="goals"></tbody>
+    </table>
+    <p class="small muted" id="note" style="margin-top:8px"></p>
+
+    <h2>Macros at maintenance</h2>
+    <table>
+      <thead><tr><th>Nutrient</th><th>Share of calories</th><th>Grams per day</th></tr></thead>
+      <tbody id="macros"></tbody>
+    </table>
+  </div>
+
+  <h2>How it works</h2>
+  <ul class="small muted">
+    <li><strong>BMR</strong> (basal metabolic rate) uses the Mifflin–St Jeor equation (1990):
+      10 × weight (kg) + 6.25 × height (cm) − 5 × age, then + 5 for men or − 161 for women.</li>
+    <li><strong>TDEE</strong> (total daily energy expenditure) = BMR × an activity factor from 1.2 to 1.9.
+      These factors are widely used approximations; if unsure, pick the lower level.</li>
+    <li><strong>Goals</strong> assume about 7,700 kcal per kg (3,500 per lb) of body weight, so 0.25 kg a week
+      is about 275 kcal a day. Real weight change slows over time as the body adapts.</li>
+    <li>No target is shown below 1,200 kcal a day for women or 1,500 for men, common minimums without medical
+      supervision, and no weight-loss target is shown if your BMI is under 18.5.</li>
+    <li><strong>Macros</strong> use the ranges for adults from the US Institute of Medicine (2005): carbohydrate
+      45–65%, fat 20–35%, protein 10–35% of calories. Carbohydrate and protein give 4 kcal per gram, fat 9.</li>
+    <li>1 kcal = 4.184 kJ.</li>
+    <li><strong>Limits:</strong> these are estimates for healthy adults and can be off by a few hundred calories
+      for a given person. They do not apply to children, teenagers, pregnancy or breastfeeding.</li>
+  </ul>
+  <p class="small muted">This calculator is for information only and is not medical or dietary advice: talk to a
+    doctor or dietitian before changing your diet. Everything is calculated in your browser; only your choice of
+    units is remembered on this device.</p>
+</main>
+<script>
+  const $ = id => document.getElementById(id);
+  const num = id => { const s = $(id).value.trim(); return s === '' ? NaN : Number(s); };
+  const all = s => document.querySelectorAll(s);
+  const LB = 0.45359237;
+  const fmt = n => Math.round(n).toLocaleString('en-US');
+  let unit = localStorage.getItem('calorie-units') === 'us' ? 'us' : 'metric';
+
+  function setUnit(u, convert) {
+    if (convert && u !== unit) {
+      if (u === 'us') {
+        const cm = num('cm'), kg = num('kg');
+        if (cm > 0) { const t = Math.round(cm / 2.54 * 10) / 10; $('ft').value = Math.floor(t / 12); $('in').value = +(t % 12).toFixed(1); }
+        if (kg > 0) $('lb').value = +(kg / LB).toFixed(1);
+      } else {
+        const t = (num('ft') || 0) * 12 + (num('in') || 0), lb = num('lb');
+        if (t > 0) $('cm').value = +(t * 2.54).toFixed(1);
+        if (lb > 0) $('kg').value = +(lb * LB).toFixed(1);
+      }
+    }
+    unit = u;
+    localStorage.setItem('calorie-units', u);
+    document.querySelector(`input[name=u][value=${u}]`).checked = true;
+    all('.metric').forEach(e => (e.hidden = u !== 'metric'));
+    all('.us').forEach(e => (e.hidden = u !== 'us'));
+    update();
+  }
+
+  function update() {
+    const us = unit === 'us';
+    const age = num('age');
+    const cm = us ? ((num('ft') || 0) * 12 + (num('in') || 0)) * 2.54 : num('cm');
+    const kg = us ? num('lb') * LB : num('kg');
+    let err = '';
+    if (!(age > 0 && cm > 0 && kg > 0)) err = 'Enter your age, height and weight.';
+    else if (age < 18) err = 'This calculator is for adults (18+). Children and teenagers need a paediatrician’s advice.';
+    else if (age > 100) err = 'Enter an age between 18 and 100.';
+    else if (cm < 120 || cm > 250) err = 'Enter a height between 120 and 250 cm (4 ft – 8 ft 2 in).';
+    else if (kg < 30 || kg > 300) err = 'Enter a weight between 30 and 300 kg (67 – 661 lb).';
+
+    $('msg').hidden = !err;
+    $('msg').textContent = err;
+    $('results').hidden = !!err;
+    if (err) { ['tdee', 'bmr', 'kj'].forEach(id => ($(id).textContent = '—')); return; }
+
+    const male = document.querySelector('input[name=sex]:checked').value === 'm';
+    const bmr = 10 * kg + 6.25 * cm - 5 * age + (male ? 5 : -161);
+    const tdee = bmr * Number($('act').value);
+    $('bmr').textContent = fmt(bmr);
+    $('tdee').textContent = fmt(tdee);
+    $('kj').textContent = fmt(tdee * 4.184);
+
+    const floor = male ? 1500 : 1200;
+    const thin = kg / (cm / 100) ** 2 < 18.5;
+    // [goal, kg per week, lb per week, kcal per day]
+    const goals = [
+      ['Lose weight', '−0.5 kg', '−1 lb', us ? -500 : -550],
+      ['Lose slowly', '−0.25 kg', '−0.5 lb', us ? -250 : -275],
+      ['Keep weight', '0', '0', 0],
+      ['Gain slowly', '+0.25 kg', '+0.5 lb', us ? 250 : 275],
+      ['Gain weight', '+0.5 kg', '+1 lb', us ? 500 : 550],
+    ];
+    let hidden = false;
+    $('goals').innerHTML = goals.map(([name, m, i, d]) => {
+      const kcal = Math.round((tdee + d) / 10) * 10;
+      const no = d < 0 && (thin || kcal < floor);
+      hidden ||= no;
+      return `<tr><td>${name}</td><td>${us ? i : m}</td><td class="mono">${no ? '—' : fmt(d ? kcal : tdee)}</td></tr>`;
+    }).join('');
+    $('note').textContent = !hidden ? '' : thin
+      ? 'Your BMI is under 18.5, so no weight-loss target is shown.'
+      : `Weight-loss targets below ${fmt(floor)} kcal a day are not shown: losing weight that fast needs medical supervision.`;
+
+    $('macros').innerHTML = [['Carbohydrate', 45, 65, 4], ['Protein', 10, 35, 4], ['Fat', 20, 35, 9]]
+      .map(([n, lo, hi, k]) => `<tr><td>${n}</td><td>${lo}–${hi}%</td><td class="mono">${fmt(tdee * lo / 100 / k)}–${fmt(tdee * hi / 100 / k)} g</td></tr>`)
+      .join('');
+  }
+
+  all('input[name=u]').forEach(r => r.addEventListener('change', () => setUnit(r.value, true)));
+  all('input[name=sex]').forEach(r => r.addEventListener('change', update));
+  all('.inputs input, .inputs select').forEach(el => el.addEventListener('input', update));
+  setUnit(unit, false);
+</script>
+</body>
+</html>
