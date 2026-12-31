@@ -134,5 +134,13 @@
     "category": "Health",
     "tags": ["calorie", "tdee", "bmr", "diet", "weight loss", "macros", "protein", "mifflin", "energy", "kcal"],
     "added": "2026-12-30"
+  },
+  {
+    "slug": "compound-interest-calculator",
+    "title": "Compound Interest & Savings Calculator",
+    "description": "See how savings grow with compound interest and regular deposits, year by year, and when you reach a goal.",
+    "category": "Calculators",
+    "tags": ["compound interest", "savings", "investment", "deposit", "future value", "interest", "goal", "inflation", "finance"],
+    "added": "2026-12-31"
   }
 ]

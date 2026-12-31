@@ -61,7 +61,7 @@ and what is better done privately in the browser than on an upload site.
 ## Calculators
 - [x] Percentage calculator (X% of Y, change, difference) → `percentage-calculator`
 - [x] Loan & mortgage calculator with amortization table → `loan-calculator`
-- [ ] Compound interest / savings calculator
+- [x] Compound interest / savings calculator → `compound-interest-calculator`
 - [ ] VAT / sales tax calculator (add & remove)
 - [ ] Tip calculator & bill splitter
 - [ ] Discount & sale price calculator
