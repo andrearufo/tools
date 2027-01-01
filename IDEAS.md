@@ -11,7 +11,7 @@ and what is better done privately in the browser than on an upload site.
 - [ ] Image format converter (HEIC/PNG/JPEG/WebP where the browser can decode)
 - [x] Remove EXIF / GPS metadata from photos, with a view of what was there → `photo-metadata-remover`
 - [ ] Favicon generator (PNG sizes + .ico from an image or emoji/text)
-- [ ] Image cropper with aspect presets (1:1, 4:5, 16:9, passport-style sizes)
+- [x] Image cropper with aspect presets (1:1, 4:5, 16:9, passport-style sizes) → `image-cropper`
 - [ ] Color picker from image (eyedropper + dominant palette)
 - [ ] Screen recorder (getDisplayMedia + MediaRecorder, download WebM)
 - [ ] Voice recorder (download audio)

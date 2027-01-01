@@ -142,5 +142,13 @@
     "category": "Calculators",
     "tags": ["compound interest", "savings", "investment", "deposit", "future value", "interest", "goal", "inflation", "finance"],
     "added": "2026-12-31"
+  },
+  {
+    "slug": "image-cropper",
+    "title": "Image Cropper",
+    "description": "Crop, rotate and resize a photo to 1:1, 4:5, 16:9, ID-photo or any custom size, without uploading it.",
+    "category": "Images & Media",
+    "tags": ["crop", "photo", "resize", "aspect-ratio", "rotate", "social", "passport"],
+    "added": "2027-01-01"
   }
 ]

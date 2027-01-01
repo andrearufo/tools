@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Image Cropper — tools</title>
+<meta name="description" content="Crop, rotate and resize a photo to 1:1, 4:5, 16:9, ID-photo or any custom size, without uploading it. Runs in your browser, nothing is uploaded.">
+<link rel="icon" href="../assets/favicon.svg">
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/site.js" defer></script>
+<style>
+  #stage { text-align: center; }
+  #frame { display: inline-block; position: relative; overflow: hidden; max-width: 100%; vertical-align: top; user-select: none; }
+  #view { display: block; max-width: 100%; max-height: 60vh; }
+  /* the huge shadow only dims what will be cut off */
+  #box { position: absolute; border: 1px solid #fff; box-shadow: 0 0 0 9999px rgb(0 0 0 / .55); cursor: move; touch-action: none; }
+  #box:focus-visible { outline-offset: -4px; }
+  .handle { position: absolute; width: 32px; height: 32px; touch-action: none; }
+  .handle::after { content: ''; position: absolute; inset: 0; margin: auto; width: 14px; height: 14px; background: #fff; border: 1px solid #000; }
+  /* handles sit inside the box so they are never clipped at the picture edges */
+  [data-h=nw] { left: -7px; top: -7px; cursor: nwse-resize; }
+  [data-h=ne] { right: -7px; top: -7px; cursor: nesw-resize; }
+  [data-h=sw] { left: -7px; bottom: -7px; cursor: nesw-resize; }
+  [data-h=se] { right: -7px; bottom: -7px; cursor: nwse-resize; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Image Cropper</h1>
+  <p class="lead">Crop, rotate and resize a picture for social posts, profile photos, prints or forms. Your photo is never uploaded.</p>
+
+  <label class="dropzone" data-drop><strong>Choose a picture</strong> or drop it here<input type="file" id="file" class="sr-only" accept="image/*"></label>
+  <p id="status" class="small muted" role="status" style="margin:12px 0">Showing a sample picture: try the tool, then choose your own.</p>
+
+  <form id="form" class="stack">
+    <div class="row">
+      <div class="grow"><label for="ratio">Shape (width : height)</label>
+        <select id="ratio">
+          <option value="">Free</option>
+          <option value="original">Same as original</option>
+          <option value="1:1" selected>Square 1:1</option>
+          <option value="4:5">Portrait 4:5</option>
+          <option value="9:16">Vertical 9:16 (stories)</option>
+          <option value="16:9">Widescreen 16:9</option>
+          <option value="3:2">Photo 3:2</option>
+          <option value="2:3">Photo 2:3</option>
+          <option value="4:3">4:3</option>
+          <option value="3:1">Banner 3:1</option>
+          <option value="35:45">ID photo 35 × 45 mm</option>
+          <option value="51:51">ID photo 2 × 2 in</option>
+          <option value="custom">Custom…</option>
+        </select>
+      </div>
+      <div id="custom" class="grow" hidden><label for="customRatio">Custom shape, e.g. 21:9</label><input id="customRatio" inputmode="decimal" value="21:9" autocomplete="off"></div>
+      <button type="button" class="secondary" id="rotate">Rotate 90°</button>
+      <button type="button" class="secondary" id="flip">Flip</button>
+    </div>
+
+    <div id="stage">
+      <div id="frame">
+        <canvas id="view" role="img" aria-label="Picture being cropped"></canvas>
+        <div id="box" tabindex="0" role="group" aria-label="Crop area. Arrow keys move it, plus and minus resize it, Shift for bigger steps.">
+          <span class="handle" data-h="nw"></span><span class="handle" data-h="ne"></span><span class="handle" data-h="sw"></span><span class="handle" data-h="se"></span>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div><label for="x">Left (px)</label><input id="x" type="number" inputmode="numeric" min="0"></div>
+      <div><label for="y">Top (px)</label><input id="y" type="number" inputmode="numeric" min="0"></div>
+      <div><label for="w">Crop width (px)</label><input id="w" type="number" inputmode="numeric" min="1"></div>
+      <div><label for="h">Crop height (px)</label><input id="h" type="number" inputmode="numeric" min="1"></div>
+    </div>
+
+    <div class="grid">
+      <div><label for="outWidth">Resize to width (px, optional)</label><input id="outWidth" type="number" inputmode="numeric" min="1" max="16000" placeholder="Keep crop size"></div>
+      <div><label for="format">Save as</label>
+        <select id="format"><option value="">Same as original</option><option value="image/jpeg">JPEG</option><option value="image/png">PNG</option><option value="image/webp">WebP</option></select>
+      </div>
+      <div><label for="quality">Quality <span id="qualityOut">92</span>% (JPEG, WebP)</label><input id="quality" type="range" min="40" max="100" value="92"></div>
+    </div>
+
+    <div class="panel" aria-live="polite">
+      <div class="stat"><div class="label">Saved picture size</div><div class="value" id="result">–</div></div>
+    </div>
+    <p><button type="submit">Download cropped picture</button></p>
+  </form>
+
+  <h2>How it works</h2>
+  <p class="small muted">Drag the box to move it, drag a corner to resize it, or type exact pixel values. With the keyboard, focus the box and use the arrow keys (move) and + or − (resize); hold Shift for bigger steps. The picture is rotated, cut and resized on a canvas in your browser: nothing is uploaded.</p>
+  <p class="small muted">The saved file is a new image, so EXIF data such as location and camera model is not copied. Animated pictures are saved as a single still frame. Transparent areas become white in JPEG. Which formats can be opened (HEIC, for example) depends on your browser; one that cannot write WebP saves PNG instead. Making a picture larger than the crop does not add detail.</p>
+  <p class="small muted">Print size: pixels = millimetres ÷ 25.4 × dpi, so a 35 × 45 mm photo at 300 dpi is 413 × 531 px. The ID photo shapes only set the proportions: they do not check head size, background or any other official rule, so read the requirements of the office that will receive the photo.</p>
+</main>
+<script>
+  const $ = id => document.getElementById(id);
+  const KEY = 'image-cropper';
+  const view = $('view'), box = $('box');
+  let img, name = 'sample', type = 'image/jpeg', rot = 0, flip = false;
+  let W, H;            // size of the picture as shown (after rotation)
+  let c;               // crop in those pixels: {x, y, w, h}
+  let loadId = 0;
+
+  const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
+
+  function ratio() {
+    let v = $('ratio').value;
+    if (v === '') return 0;
+    if (v === 'original') return W / H;
+    if (v === 'custom') v = $('customRatio').value;
+    const m = v.trim().replace(/,/g, '.').match(/^(\d*\.?\d+)\s*[:x×\/]\s*(\d*\.?\d+)$/i);
+    const r = m ? m[1] / m[2] : 0;
+    return r >= 0.01 && r <= 100 ? r : 0;
+  }
+
+  // Draws the rotated/flipped picture, showing the rectangle (sx, sy, sw, sh) on a canvas of cw × ch.
+  function draw(canvas, cw, ch, sx, sy, sw, sh, fill) {
+    canvas.width = cw; canvas.height = ch;
+    const g = canvas.getContext('2d');
+    if (fill) { g.fillStyle = '#fff'; g.fillRect(0, 0, cw, ch); }
+    g.imageSmoothingQuality = 'high';
+    g.scale(cw / sw, ch / sh);
+    g.translate(W / 2 - sx, H / 2 - sy);
+    if (flip) g.scale(-1, 1);
+    g.rotate(rot * Math.PI / 2);
+    g.drawImage(img, -img.width / 2, -img.height / 2);
+  }
+
+  function redraw() {
+    [W, H] = rot % 2 ? [img.height, img.width] : [img.width, img.height];
+    const s = Math.min(1, 1600 / Math.max(W, H)); // smaller preview copy, export uses full resolution
+    draw(view, Math.max(1, Math.round(W * s)), Math.max(1, Math.round(H * s)), 0, 0, W, H);
+    fit();
+  }
+
+  // Largest centred crop with the chosen shape.
+  function fit() {
+    const r = ratio();
+    let w = W, h = H;
+    if (r) { if (W / H > r) w = H * r; else h = W / r; }
+    setCrop((W - w) / 2, (H - h) / 2, w, h);
+  }
+
+  function setCrop(x, y, w, h) {
+    w = clamp(Math.round(w) || 1, 1, W); h = clamp(Math.round(h) || 1, 1, H);
+    c = { x: clamp(Math.round(x) || 0, 0, W - w), y: clamp(Math.round(y) || 0, 0, H - h), w, h };
+    show();
+  }
+
+  // New size with the corner (ax, ay) fixed, growing towards dx, dy (each 1 or -1).
+  function resize(ax, ay, dx, dy, w, h, byHeight) {
+    const r = ratio(), maxW = dx > 0 ? W - ax : ax, maxH = dy > 0 ? H - ay : ay;
+    w = clamp(w, 1, maxW); h = clamp(h, 1, maxH);
+    if (r) {
+      w = Math.max(1, Math.min(byHeight ? h * r : w, maxW, maxH * r));
+      h = w / r;
+    }
+    w = Math.round(w) || 1; h = Math.round(h) || 1;
+    setCrop(dx > 0 ? ax : ax - w, dy > 0 ? ay : ay - h, w, h);
+  }
+
+  function outputSize() {
+    const want = parseInt($('outWidth').value, 10);
+    const w = want > 0 ? want : c.w;
+    return [w, Math.max(1, Math.round(w * c.h / c.w))];
+  }
+
+  function show() {
+    for (const k of ['x', 'y', 'w', 'h']) $(k).value = c[k];
+    Object.assign(box.style, { left: c.x / W * 100 + '%', top: c.y / H * 100 + '%', width: c.w / W * 100 + '%', height: c.h / H * 100 + '%' });
+    const [w, h] = outputSize();
+    $('result').textContent = `${w} × ${h} px`;
+  }
+
+  function say(text, bad) {
+    $('status').textContent = text;
+    $('status').className = bad ? 'small bad' : 'small muted';
+  }
+
+  // Pointer: drag the box to move, a corner to resize.
+  let drag;
+  box.addEventListener('pointerdown', e => {
+    if (e.button) return;
+    e.preventDefault();
+    box.focus({ preventScroll: true });
+    box.setPointerCapture(e.pointerId);
+    drag = { corner: e.target.dataset.h, px: e.clientX, py: e.clientY, ...c };
+  });
+  box.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const k = W / view.getBoundingClientRect().width;
+    const mx = (e.clientX - drag.px) * k, my = (e.clientY - drag.py) * k;
+    if (!drag.corner) return setCrop(drag.x + mx, drag.y + my, drag.w, drag.h);
+    const dx = drag.corner[1] === 'e' ? 1 : -1, dy = drag.corner[0] === 's' ? 1 : -1;
+    resize(dx > 0 ? drag.x : drag.x + drag.w, dy > 0 ? drag.y : drag.y + drag.h, dx, dy,
+      drag.w + mx * dx, drag.h + my * dy, Math.abs(my) > Math.abs(mx));
+  });
+  for (const t of ['pointerup', 'pointercancel']) box.addEventListener(t, () => drag = null);
+
+  box.addEventListener('keydown', e => {
+    const step = (e.shiftKey ? 0.1 : 0.01) * Math.max(W, H);
+    const s = Math.max(1, Math.round(step));
+    const move = { ArrowLeft: [-s, 0], ArrowRight: [s, 0], ArrowUp: [0, -s], ArrowDown: [0, s] }[e.key];
+    const grow = { '+': 1, '=': 1, '-': -1, '_': -1 }[e.key];
+    if (e.ctrlKey || e.metaKey || !(move || grow)) return;
+    e.preventDefault();
+    if (move) return setCrop(c.x + move[0], c.y + move[1], c.w, c.h);
+    resize(c.x, c.y, 1, 1, c.w + grow * s, c.h + grow * s);
+  });
+
+  for (const k of ['x', 'y']) $(k).addEventListener('change', () => setCrop(+$('x').value, +$('y').value, c.w, c.h));
+  for (const k of ['w', 'h']) $(k).addEventListener('change', () => {
+    const r = ratio();
+    let w = clamp(+$('w').value || 1, 1, W), h = clamp(+$('h').value || 1, 1, H);
+    if (r) {
+      w = Math.min(k === 'w' ? w : h * r, W, H * r);
+      h = w / r;
+    }
+    setCrop(c.x, c.y, w, h);
+  });
+
+  $('ratio').addEventListener('change', () => { $('custom').hidden = $('ratio').value !== 'custom'; fit(); save(); });
+  $('customRatio').addEventListener('input', () => {
+    const ok = ratio() > 0;
+    $('customRatio').setAttribute('aria-invalid', !ok);
+    say(ok ? 'Custom shape applied.' : 'Write the shape as width:height, for example 21:9 (between 1:100 and 100:1).', !ok);
+    if (ok) { fit(); save(); }
+  });
+  $('rotate').addEventListener('click', () => { rot = (rot + (flip ? 3 : 1)) % 4; redraw(); });
+  $('flip').addEventListener('click', () => { flip = !flip; redraw(); });
+  $('outWidth').addEventListener('input', show);
+  $('quality').addEventListener('input', () => { $('qualityOut').textContent = $('quality').value; save(); });
+  $('format').addEventListener('change', () => save());
+
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify({ ratio: $('ratio').value, custom: $('customRatio').value, format: $('format').value, quality: $('quality').value })); } catch {}
+  }
+
+  $('form').addEventListener('submit', e => {
+    e.preventDefault();
+    const [w, h] = outputSize();
+    const tooBig = 'That size is too large for your browser. Enter a smaller width in "Resize to width".';
+    if (w > 16000 || h > 16000 || w * h > 100e6) return say(tooBig, true);
+    const want = $('format').value || (/^image\/(jpeg|webp)$/.test(type) ? type : 'image/png');
+    const out = document.createElement('canvas');
+    draw(out, w, h, c.x, c.y, c.w, c.h, want === 'image/jpeg');
+    out.toBlob(blob => {
+      if (!blob) return say(tooBig, true);
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `${name}-${w}x${h}.${blob.type.split('/')[1].replace('jpeg', 'jpg')}`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+      say(`Saved ${a.download} (${blob.size < 1e6 ? Math.ceil(blob.size / 1e3) + ' kB' : (blob.size / 1e6).toFixed(1) + ' MB'}).`);
+    }, want, $('quality').value / 100);
+  });
+
+  $('file').addEventListener('change', async () => {
+    const file = $('file').files[0];
+    if (!file) return;
+    const id = ++loadId, url = URL.createObjectURL(file), next = new Image();
+    next.src = url;
+    try {
+      await next.decode();
+      if (!next.width || !next.height) throw new Error('no size');
+    } catch {
+      if (id === loadId) say(`Your browser cannot open "${file.name}" as a picture.`, true);
+      return;
+    } finally {
+      URL.revokeObjectURL(url); // the decoded picture stays usable
+      if (id === loadId) $('file').value = '';
+    }
+    if (id !== loadId) return;
+    img = next; type = file.type; rot = 0; flip = false;
+    name = file.name.replace(/\.[^.]+$/, '') || 'picture';
+    $('outWidth').value = '';
+    redraw();
+    say(`${file.name}: ${img.width} × ${img.height} px`);
+  });
+
+  // A drawn sample, so the tool is usable before choosing a file.
+  function sample() {
+    const s = document.createElement('canvas');
+    s.width = 1200; s.height = 800;
+    const g = s.getContext('2d');
+    const poly = (color, ...p) => { g.fillStyle = color; g.beginPath(); p.forEach(([x, y]) => g.lineTo(x, y)); g.fill(); };
+    g.fillStyle = '#a9d4f5'; g.fillRect(0, 0, 1200, 800);
+    g.fillStyle = '#ffd45c'; g.beginPath(); g.arc(760, 220, 80, 0, 7); g.fill();
+    poly('#6f8fb0', [0, 620], [330, 250], [660, 620]);
+    poly('#55759a', [380, 640], [800, 330], [1200, 640]);
+    poly('#5c9e62', [0, 560], [500, 640], [1200, 570], [1200, 800], [0, 800]);
+    return s;
+  }
+
+  try {
+    const p = JSON.parse(localStorage.getItem(KEY)) || {};
+    for (const [id, v] of Object.entries({ ratio: p.ratio, customRatio: p.custom, format: p.format, quality: p.quality })) {
+      if (typeof v !== 'string') continue;
+      const el = $(id), old = el.value;
+      el.value = v;
+      if (el.tagName === 'SELECT' && el.selectedIndex < 0) el.value = old;
+    }
+  } catch {}
+  $('custom').hidden = $('ratio').value !== 'custom';
+  $('qualityOut').textContent = $('quality').value;
+  img = sample();
+  redraw();
+</script>
+</body>
+</html>
