@@ -14,7 +14,11 @@ Live site: https://andrearufo.github.io/tools/ · repo: `andrearufo/tools`, bran
 - `assets/style.css` — the shared style. `assets/site.js` — injects the "← All tools" header and the imprint
   (gerenza) footer and the Cloudflare Web Analytics beacon on every page, and handles `<button data-copy="#id">` copy buttons.
 - `_template/index.html` — start every tool from this. (Folders starting with `_` are not published.)
-- `IDEAS.md` — the backlog. `scripts/preview.sh <slug>` — makes the preview screenshot.
+- `IDEAS.md` — the backlog.
+- `scripts/new.py <slug> "<Title>" "<Category>" "<description>" tag,tag` — new page from the template + `tools.json` entry.
+- `scripts/serve.py` — local server on http://127.0.0.1:8765/.
+- `scripts/preview.sh <slug>` — makes the preview screenshot.
+- `scripts/check.py` — checks registry and pages against these rules. Must print `OK` before every commit.
 
 ## Rules for every tool
 
@@ -22,7 +26,7 @@ Live site: https://andrearufo.github.io/tools/ · repo: `andrearufo/tools`, bran
 - One file: `<slug>/index.html`, slug in kebab-case. Link `../assets/style.css`, `../assets/site.js` (defer),
   `../assets/favicon.svg`. Never write your own header or footer: the imprint must come from `site.js`.
 - Look homogeneous and minimal: reuse the classes in `style.css` (`lead`, `grid`, `row`, `card`, `panel`, `stat`,
-  `dropzone`, `btn`, `secondary`, `small`, `muted`, `good`, `bad`…) and its CSS variables. Tool-specific CSS stays
+  `dropzone`, `btn`, `secondary`, `small`, `muted`, `good`, `bad`, `scroll`, `table.num`…) and its CSS variables. Tool-specific CSS stays
   short and inline. No new colours, fonts, shadows or icon sets. Must work in light and dark mode and at 375px width.
 - Structure: `h1` title, `p.lead`, the tool, then `h2` "How it works" with formulas, limits, sources.
 - Plain JavaScript, no build step, no frameworks. **No network requests at all**: no CDNs, web fonts, APIs or
@@ -30,7 +34,9 @@ Live site: https://andrearufo.github.io/tools/ · repo: `andrearufo/tools`, bran
   on every page: never add it again). The tool must work offline once loaded. If a library is truly unavoidable, vendor it in
   `assets/vendor/` with its license file, and only under a permissive license (MIT, BSD, Apache, ISC, CC0).
   Tools that need live data (exchange rates, weather…) are out of scope.
-- Files and text stay in the browser. `localStorage` is fine for the user's own data and preferences; no cookies.
+- Files and text stay in the browser. `localStorage` is fine for the user's own data and preferences, always inside
+  `try` (it throws when the browser blocks storage); no cookies.
+- File tools: put `data-drop` on the `.dropzone` and listen for the input's `change`; `site.js` does drag and drop.
 - Accessible: every input has a `<label>`, everything works with the keyboard, results update live (`aria-live`
   where useful), sensible defaults so the tool shows something useful on first load when possible.
 - Legal and safe, always: nothing for piracy, DRM or paywall circumvention, downloading from platforms against
@@ -44,14 +50,15 @@ Live site: https://andrearufo.github.io/tools/ · repo: `andrearufo/tools`, bran
 2. Read `tools.json` and `IDEAS.md`. Choose today's tool: an unticked idea from a category different from the last
    two tools added, favouring broad usefulness. A quick web search for what people need is allowed when the backlog
    runs thin; add good finds to `IDEAS.md`. Never duplicate an existing tool.
-3. Copy `_template/index.html` to `<slug>/index.html` and build the tool following the rules above. Quality over
-   size: one tool that works well, handles edge cases (empty input, huge input, invalid values) and explains itself.
-4. Test it for real: `python3 -m http.server 8765` from the repo root (run it in the background, stop it after), open
+3. Run `scripts/new.py` (see Layout), then build the tool in `<slug>/index.html` following the rules above. Quality
+   over size: one tool that works well, handles edge cases (empty input, huge input, invalid values) and explains itself.
+4. Test it for real: run `scripts/serve.py` in the background (stop it after), open
    `http://127.0.0.1:8765/<slug>/` in the built-in browser if available, use the tool, check the console for errors
    and try a narrow (375px) viewport. Without a browser, at least run headless Chrome on the page and check the
    logic in Node. Fix everything before going on. Also open `http://127.0.0.1:8765/` and check the new card.
+   (Console CORS errors from `cloudflareinsights.com` are expected on localhost.)
 5. `scripts/preview.sh <slug>` and look at the PNG: it must show the tool, not an error.
-6. Add the entry to `tools.json` (`added` = today's local date), tick the idea in `IDEAS.md` with `→ \`slug\``.
+6. Tick the idea in `IDEAS.md` with `→ \`slug\``, then run `scripts/check.py`.
 7. Commit only this tool's files plus `tools.json` / `IDEAS.md` (and shared assets if you truly had to improve
    them, without breaking other tools): message `Add <Title>`, then `git push`.
 8. Check the deploy: wait ~1–2 minutes, then `gh api repos/andrearufo/tools/pages/builds/latest --jq .status`

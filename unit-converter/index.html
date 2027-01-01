@@ -126,7 +126,8 @@
 
   const $ = id => document.getElementById(id);
   const val = $('val'), from = $('from'), to = $('to');
-  let cat = localStorage.getItem('unit-converter:cat');
+  let cat;
+  try { cat = localStorage.getItem('unit-converter:cat'); } catch {}
   if (!C[cat]) cat = 'length';
 
   for (const [key, c] of Object.entries(C)) {
@@ -138,7 +139,7 @@
 
   function setCat(key) {
     cat = key;
-    localStorage.setItem('unit-converter:cat', key);
+    try { localStorage.setItem('unit-converter:cat', key); } catch {}
     for (const b of $('cats').children) b.setAttribute('aria-pressed', b.dataset.cat === key);
     const opts = C[key].units.map(u => `<option value="${u[0]}">${u[1]} (${u[0]})</option>`).join('');
     from.innerHTML = opts; to.innerHTML = opts;

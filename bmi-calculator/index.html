@@ -101,7 +101,8 @@
   document.querySelector('.scale .ok').style.cssText = `left:${pos(18.5)};width:calc(${pos(25)} - ${pos(18.5)})`;
   $('ticks').innerHTML = [18.5, 25, 30, 35, 40].map(t => `<span style="left:${pos(t)}">${t}</span>`).join('');
 
-  let unit = localStorage.getItem('bmi-units') === 'us' ? 'us' : 'metric';
+  let unit = 'metric';
+  try { if (localStorage.getItem('bmi-units') === 'us') unit = 'us'; } catch {}
 
   function setUnit(u, convert) {
     if (convert && u !== unit) {
@@ -116,7 +117,7 @@
       }
     }
     unit = u;
-    localStorage.setItem('bmi-units', u);
+    try { localStorage.setItem('bmi-units', u); } catch {}
     document.querySelector(`input[name=u][value=${u}]`).checked = true;
     $('metric').hidden = u !== 'metric';
     $('us').hidden = u !== 'us';

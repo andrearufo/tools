@@ -72,6 +72,8 @@
     if (newest) $('#latest').innerHTML = `${tools.length} tool${tools.length > 1 ? 's' : ''} · latest: <a href="${esc(newest.slug)}/">${esc(newest.title)}</a>, ${fmtDate(newest.added)}`;
     $('#q').placeholder = `Search ${tools.length} tools…`;
     render();
+  }).catch(() => {
+    $('#list').innerHTML = '<p class="bad">The tool list could not be loaded. Please reload the page.</p>';
   });
 
   const cats = () => [...new Set(tools.map(t => t.category))]

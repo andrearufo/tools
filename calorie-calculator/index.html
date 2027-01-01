@@ -103,7 +103,8 @@
   const all = s => document.querySelectorAll(s);
   const LB = 0.45359237;
   const fmt = n => Math.round(n).toLocaleString('en-US');
-  let unit = localStorage.getItem('calorie-units') === 'us' ? 'us' : 'metric';
+  let unit = 'metric';
+  try { if (localStorage.getItem('calorie-units') === 'us') unit = 'us'; } catch {}
 
   function setUnit(u, convert) {
     if (convert && u !== unit) {
@@ -118,7 +119,7 @@
       }
     }
     unit = u;
-    localStorage.setItem('calorie-units', u);
+    try { localStorage.setItem('calorie-units', u); } catch {}
     document.querySelector(`input[name=u][value=${u}]`).checked = true;
     all('.metric').forEach(e => (e.hidden = u !== 'metric'));
     all('.us').forEach(e => (e.hidden = u !== 'us'));

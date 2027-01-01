@@ -131,17 +131,20 @@
       const d = tr.insertCell(); d.className = 'num'; d.textContent = (n / wc * 100).toFixed(1) + '%';
     }
 
-    if ($('#save').checked) localStorage.setItem(KEY, t); else localStorage.removeItem(KEY);
+    try { if ($('#save').checked) localStorage.setItem(KEY, t); else localStorage.removeItem(KEY); } catch {}
   }
 
-  const saved = localStorage.getItem(KEY);
-  $('#save').checked = localStorage.getItem(KEY + ':off') !== '1';
+  let saved = null;
+  try {
+    saved = localStorage.getItem(KEY);
+    $('#save').checked = localStorage.getItem(KEY + ':off') !== '1';
+  } catch {}
   $('#text').value = saved ?? 'Paste your own text here to replace this example.\n\nThe counter updates as you type. ' +
     'It shows words, characters, sentences and paragraphs, how long the text takes to read or say out loud, and which words you use most often.';
   $('#text').addEventListener('input', update);
   $('#limit').addEventListener('input', update);
   $('#stop').addEventListener('change', update);
-  $('#save').addEventListener('change', () => { localStorage.setItem(KEY + ':off', $('#save').checked ? '0' : '1'); update(); });
+  $('#save').addEventListener('change', () => { try { localStorage.setItem(KEY + ':off', $('#save').checked ? '0' : '1'); } catch {} update(); });
   $('#clear').addEventListener('click', () => { $('#text').value = ''; update(); $('#text').focus(); });
   update();
 </script>

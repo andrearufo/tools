@@ -120,6 +120,10 @@ pre { background: var(--soft); border-radius: var(--radius); padding: 14px 16px;
 table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
 th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); }
 th { color: var(--muted); font-weight: 500; font-size: 0.8rem; }
+/* Wide tables: <div class="scroll" tabindex="0" role="region" aria-label="…"><table class="num">. */
+.scroll { overflow-x: auto; }
+table.num th, table.num td { text-align: right; white-space: nowrap; }
+table.num th:first-child, table.num td:first-child { text-align: left; }
 
 /* File drop area: wrap a visually hidden <input type=file> in <label class="dropzone"> */
 .dropzone {

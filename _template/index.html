@@ -17,13 +17,36 @@
   <h1>TOOL TITLE</h1>
   <p class="lead">What it does, for whom, in one or two sentences.</p>
 
-  <!-- UI here -->
+  <form id="form" class="grid">
+    <div><label for="amount">Amount</label><input id="amount" type="number" inputmode="decimal" min="0" step="any" value="100"></div>
+  </form>
+  <!-- File tools, instead of the form (site.js handles drag and drop, just listen for `change`):
+  <label class="dropzone" data-drop><strong>Choose a file</strong> or drop it here<input type="file" id="file" class="sr-only"></label>
+  -->
+
+  <div class="panel" aria-live="polite" style="margin-top:16px">
+    <div class="stat"><div class="label">Result</div><div class="value" id="result"></div></div>
+  </div>
+  <p><button type="button" class="secondary small" data-copy="#result">Copy result</button></p>
 
   <h2>How it works</h2>
   <p class="small muted">Short explanation, formulas or limits. Mention that nothing leaves the browser when files are involved.</p>
 </main>
 <script>
   // Tool logic. No external requests, no libraries from CDNs.
+  const $ = id => document.getElementById(id);
+  const KEY = 'TOOL-SLUG';
+
+  function update() {
+    const v = $('amount').value;
+    $('result').textContent = v === '' ? '–' : v;
+    try { localStorage.setItem(KEY, v); } catch {} // storage blocked: the tool still works
+  }
+
+  try { $('amount').value = localStorage.getItem(KEY) ?? $('amount').value; } catch {}
+  $('form').addEventListener('input', update);
+  $('form').addEventListener('submit', e => e.preventDefault());
+  update();
 </script>
 </body>
 </html>
